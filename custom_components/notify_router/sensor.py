@@ -43,5 +43,6 @@ class RouterSensor(SensorEntity):
             "phones": self._data["phones"],
             "speakers": self._data["speakers"],
             "sites": self._data["sites"],
+            "activity": list(reversed(self._data.get("activity", [])))[:50],
             "options": {**DEFAULTS, **self._entry.options},
         }

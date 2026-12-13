@@ -96,3 +96,13 @@ def test_empty_site_drops_unless_everyone():
 
 def test_unknown_group_logs():
     assert run(Hass({}), target="nope") == ["no recipients in group 'nope'"]
+
+
+def test_activity_log_is_capped_and_ordered():
+    data = {}
+    for i in range(router.ACTIVITY_LIMIT + 5):
+        router.record_activity(data, {"message": f"m{i}", "target": "g", "site": ["a"]}, ["p1: silent"], False, f"t{i}")
+    log = data["activity"]
+    assert len(log) == router.ACTIVITY_LIMIT
+    assert log[-1]["message"] == f"m{router.ACTIVITY_LIMIT + 4}" and log[0]["message"] == "m5"
+    assert log[-1]["site"] == ["a"] and log[-1]["decisions"] == ["p1: silent"]

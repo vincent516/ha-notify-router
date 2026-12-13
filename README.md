@@ -32,8 +32,8 @@ save_group / remove_group / save_site / remove_site` (all have forms under Devel
 on a dashboard as buttons.
 
 ## Status
-v0.4: settings page, sites, backend and services. Early release; please report issues.
+v0.5: activity log, settings page, sites, backend and services. Early release; please report issues.
 
 ## Settings page
-The integration adds a **Notification Router** entry to the sidebar (admins only) with forms for phones and
+The integration adds a **Notification Router** entry to the sidebar (admins only) with a recent-activity log, forms for phones and
 their quiet hours, groups, speakers, sites, global options and a test sender. No YAML or scripts needed.

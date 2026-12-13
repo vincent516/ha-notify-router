@@ -13,12 +13,14 @@ from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.storage import Store
 
 from .const import CHANNELS, DEFAULTS, DOMAIN, PRIORITIES, QUIET_BEHAVIORS, STORAGE_KEY, STORAGE_VERSION
-from .router import async_route
+from homeassistant.util import dt as dt_util
+
+from .router import async_route, record_activity
 
 SIGNAL = "notify_router_updated"
 PLATFORMS = ["sensor"]
 PANEL_URL = "notify-router"
-VERSION = "0.4.0"
+VERSION = "0.5.0"
 
 
 @websocket_api.websocket_command({
@@ -70,7 +72,15 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         async_dispatcher_send(hass, SIGNAL)
 
     async def send(call: ServiceCall):
-        return {"decisions": await async_route(hass, data, entry.options, dict(call.data))}
+        decisions = await async_route(hass, data, entry.options, dict(call.data))
+        record_activity(data, dict(call.data), decisions,
+                        {**DEFAULTS, **entry.options}["dry_run"], dt_util.utcnow().isoformat())
+        await save()
+        return {"decisions": decisions}
+
+    async def clear_activity(call: ServiceCall):
+        data["activity"] = []
+        await save()
 
     async def save_phone(call: ServiceCall):
         d, svc = call.data, call.data["notify_service"].removeprefix("notify.")
@@ -134,6 +144,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         vol.Optional("quiet_behavior"): vol.In(QUIET_BEHAVIORS),
         vol.Optional("tag"): cv.string, vol.Optional("data"): dict,
     }), supports_response=SupportsResponse.OPTIONAL)
+    reg(DOMAIN, "clear_activity", clear_activity)
     reg(DOMAIN, "save_phone", save_phone)
     reg(DOMAIN, "remove_phone", remove_phone)
     reg(DOMAIN, "save_speaker", save_speaker)
@@ -150,7 +161,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     frontend.async_remove_panel(hass, PANEL_URL)
     await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     for s in ("send", "save_phone", "remove_phone", "save_speaker", "remove_speaker",
-              "save_group", "remove_group", "save_site", "remove_site"):
+              "save_group", "remove_group", "save_site", "remove_site", "clear_activity"):
         hass.services.async_remove(DOMAIN, s)
     hass.data[DOMAIN].pop(entry.entry_id, None)
     return True

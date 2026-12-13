@@ -46,3 +46,5 @@ save_group:
 remove_group:
   fields:
     group_id: {required: true, selector: {text: {}}}
+clear_activity:
+  fields: {}

@@ -143,3 +143,23 @@ async def async_route(hass: HomeAssistant, store: dict, opts: dict, call: dict) 
         log.append(f"no recipients in group '{gid}'")
     _LOGGER.info("notify_router %s: %s", gid, "; ".join(log))
     return log
+
+
+ACTIVITY_LIMIT = 100
+
+
+def record_activity(data: dict, call: dict, decisions: list[str], dry_run: bool, now_iso: str) -> None:
+    """Append one entry to the rolling activity log (newest last, capped)."""
+    log = data.setdefault("activity", [])
+    log.append({
+        "ts": now_iso,
+        "title": call.get("title") or "",
+        "message": (call.get("message") or "")[:200],
+        "target": call.get("target") or "",
+        "priority": call.get("priority", "normal"),
+        "channel": call.get("channel", "push"),
+        "site": list(call.get("site") or []),
+        "decisions": list(decisions),
+        "dry_run": bool(dry_run),
+    })
+    del log[:-ACTIVITY_LIMIT]

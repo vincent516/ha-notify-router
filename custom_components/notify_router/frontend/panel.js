@@ -65,8 +65,16 @@ class NotifyRouterPanel extends HTMLElement {
     const siRows = Object.entries(c.sites).map(([k, s]) => `<tr><td>${esc(s.name)}</td><td><code>${esc(k)}</code></td><td>${esc(s.zone)}</td><td>${esc(s.tz || "HA zone")}</td>
       <td><button class="t" data-act="edit-site" data-key="${esc(k)}">Edit</button><button class="t d" data-act="del-site" data-key="${esc(k)}">Remove</button></td></tr>`).join("");
     const o = c.options;
+    const act = c.activity || [];
+    const summ = (d) => { const n = {}; d.forEach((x) => { const k = (x.split(": ").pop() || "").replace(/\s*\(.*\)/, ""); n[k] = (n[k] || 0) + 1; }); return Object.entries(n).map(([k, v]) => `<span class="chip">${v} ${esc(k)}</span>`).join(""); };
+    const actRows = act.map((a) => `<tr><td style="white-space:nowrap">${esc(new Date(a.ts).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }))}</td>
+      <td><b>${esc(a.title || "")}</b> ${esc(a.message)}<details><summary class="sub" style="cursor:pointer">details</summary><pre>${esc(a.decisions.join("\n"))}</pre></details></td>
+      <td>${esc(a.target)}${a.site.length ? `<div class="sub" style="margin:0">${esc(a.site.join(", "))} only</div>` : ""}</td><td>${esc(a.priority.replace("_", " "))}<div class="sub" style="margin:0">${esc(a.channel)}</div></td>
+      <td>${summ(a.decisions)}${a.dry_run ? `<span class="chip">dry run</span>` : ""}</td></tr>`).join("");
     const tbl = (head, rows, add, addAct) => `<table><tr>${head.map((h) => `<th>${h}</th>`).join("")}</tr>${rows}</table>${rows ? "" : `<div class="empty">Nothing here yet.</div>`}<div class="row"><button class="b" data-act="${addAct}">${add}</button></div>`;
     main.innerHTML = `
+      <div class="card"><h2>Recent activity</h2><p class="sub">Every notification sent through the router, newest first, and what happened for each recipient.</p>
+        ${act.length ? `<table><tr><th>When</th><th>Notification</th><th>To</th><th>Priority</th><th>Result</th></tr>${actRows}</table><div class="row"><button class="t d" data-act="clear-activity">Clear activity</button></div>` : `<div class="empty">No notifications yet.</div>`}</div>
       <div class="card"><h2>Phones</h2><p class="sub">Who receives push notifications, their groups and their quiet hours. During quiet hours normal and low alerts arrive silently; time-sensitive and critical are never silenced.</p>
         ${tbl(["Phone", "Groups", "Quiet hours", "Time zone", "Person", ""], phoneRows, "Add phone", "add-phone")}</div>
       <div class="card"><h2>Groups</h2><p class="sub">Automations send to a group by its id.</p>${tbl(["Name", "Id", "Members", ""], grRows, "Add group", "add-group")}</div>
@@ -114,6 +122,7 @@ class NotifyRouterPanel extends HTMLElement {
 
   _act(act, key) {
     const c = this._c, h = this._hass;
+    if (act === "clear-activity") return this._svc("clear_activity", {});
     if (act === "save-options") {
       const r = this.shadowRoot;
       return h.callWS({ type: "notify_router/set_options", quiet_enabled: r.getElementById("o-q").checked, dry_run: r.getElementById("o-d").checked,
