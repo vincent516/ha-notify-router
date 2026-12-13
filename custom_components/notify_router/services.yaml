@@ -29,10 +29,10 @@ save_speaker:
     site: {description: Site this speaker is in (sets its time zone and presence), selector: {text: {}}}
 save_site:
   fields:
-    site_id: {required: true, example: hoboken, selector: {text: {}}}
+    site_id: {required: true, example: cabin, selector: {text: {}}}
     name: {selector: {text: {}}}
     zone: {required: true, selector: {entity: {domain: zone}}}
-    time_zone: {description: "IANA zone, e.g. America/Chicago; blank = Home Assistant zone", selector: {text: {}}}
+    time_zone: {description: "IANA zone, e.g. America/Denver; blank = Home Assistant zone", selector: {text: {}}}
 remove_site:
   fields:
     site_id: {required: true, selector: {text: {}}}
