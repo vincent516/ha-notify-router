@@ -49,3 +49,7 @@ A site normally counts as occupied when a tracked person is in its zone. Add mot
 
 
 Sites can also count mobile devices as presence: add `device_tracker` entities (mobile app or iCloud3) under Sites → Edit → Mobile devices that count as presence. The site is occupied while any of them is in the site's zone. Device and entity pickers on the settings page filter as you type.
+
+## Notify radius
+
+A site's push notifications go to people inside its zone. Set a **notify radius** on the site (in miles, measured from the zone center) and people within that distance also receive them, without enlarging the zone itself. It applies to mobile devices only; speakers still require someone inside the zone.

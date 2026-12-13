@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+import math
 from datetime import datetime, time
 from zoneinfo import ZoneInfo
 
@@ -53,14 +54,41 @@ def resolve_sites(store: dict, ids: list[str]) -> list[dict]:
     return out
 
 
+def distance_m(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
+    """Great-circle distance in meters."""
+    p1, p2 = math.radians(lat1), math.radians(lat2)
+    dp, dl = p2 - p1, math.radians(lon2 - lon1)
+    a = math.sin(dp / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2) ** 2
+    return 2 * 6371000 * math.asin(math.sqrt(a))
+
+
+def person_within_radius(hass: HomeAssistant, person: str, site: dict) -> bool:
+    """True if the person is within the site's notify radius of its zone center."""
+    radius = site.get("notify_radius_m")
+    if not radius:
+        return False
+    pst, zst = hass.states.get(person), hass.states.get(site["zone"])
+    if pst is None or zst is None:
+        return False
+    try:
+        d = distance_m(float(pst.attributes["latitude"]), float(pst.attributes["longitude"]),
+                       float(zst.attributes["latitude"]), float(zst.attributes["longitude"]))
+    except (KeyError, TypeError, ValueError):
+        return False
+    return d <= radius
+
+
 def person_near(hass: HomeAssistant, person: str | None, sites: list[dict]) -> bool:
-    """True if no filter applies or the person is in any site zone. Fails open."""
+    """True if no filter applies, or the person is in a site zone or within its
+    notify radius. Fails open."""
     if not sites or not person:
         return True
     known = [p for p in (_zone_persons(hass, s["zone"]) for s in sites) if p is not None]
     if not known:
         return True
-    return any(person in p for p in known)
+    if any(person in p for p in known):
+        return True
+    return any(person_within_radius(hass, person, s) for s in sites)
 
 
 def voice_suspended(site: dict | None, now: datetime | None = None) -> bool:

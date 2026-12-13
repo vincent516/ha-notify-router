@@ -35,6 +35,7 @@ save_site:
     time_zone: {description: "IANA zone, e.g. America/Denver; blank = Home Assistant zone", selector: {text: {}}}
     presence_entities: {description: "Optional sensors (motion, occupancy, doors) that also count the site as occupied, for guests without a tracked mobile device", selector: {entity: {multiple: true, domain: [binary_sensor, input_boolean, switch]}}}
     presence_devices: {description: "Optional device trackers (mobile app or iCloud3) that count the site as occupied while they are in its zone", selector: {entity: {multiple: true, domain: device_tracker}}}
+    notify_radius_miles: {description: "Also notify mobile devices of people within this many miles of the zone center, without enlarging the zone. Blank = inside the zone only. Speakers are unaffected.", selector: {number: {min: 0.1, max: 100, step: 0.1, unit_of_measurement: mi, mode: box}}}
     presence_minutes: {description: "How long after a presence sensor last changed the site still counts as occupied (default 30)", selector: {number: {min: 1, max: 1440, unit_of_measurement: min, mode: box}}}
 suspend_voice:
   fields:

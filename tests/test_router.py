@@ -165,3 +165,20 @@ def test_device_trackers_count_as_presence():
     assert router.device_presence(h, site("zone.home", "device_tracker.h"))
     assert not router.device_presence(h, site("zone.cabin"))
     assert not router.device_presence(h, site("zone.cabin", "device_tracker.missing"))
+
+
+def test_notify_radius_extends_person_near():
+    class St:
+        def __init__(self, attrs, state=""): self.attributes = attrs; self.state = state
+    # zone center at 0,0; ~0.5 mi north ≈ 0.0072 deg; ~3 mi north ≈ 0.0435 deg
+    near, far = {"latitude": 0.0072, "longitude": 0}, {"latitude": 0.0435, "longitude": 0}
+    states = {"zone.a": St({"persons": [], "latitude": 0, "longitude": 0}),
+              "person.near": St(near), "person.far": St(far), "person.nogps": St({})}
+    h = types.SimpleNamespace(states=types.SimpleNamespace(get=lambda e: states.get(e)))
+    site = {"id": "a", "zone": "zone.a"}
+    assert not router.person_near(h, "person.near", [site])                       # no radius: zone only
+    site1 = {**site, "notify_radius_m": 1609}
+    assert router.person_near(h, "person.near", [site1])
+    assert not router.person_near(h, "person.far", [site1])
+    assert not router.person_near(h, "person.nogps", [site1])
+    assert router.distance_m(0, 0, 0.0145, 0) > 1500 and router.distance_m(0, 0, 0.0145, 0) < 1700

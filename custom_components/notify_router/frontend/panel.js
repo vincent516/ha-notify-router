@@ -96,7 +96,7 @@ class NotifyRouterPanel extends HTMLElement {
       const d = new Date(u);
       return d > new Date() ? "Suspended until " + d.toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" }) : null;
     };
-    const siRows = Object.entries(c.sites).map(([k, s]) => { const vs = voiceState(s); return `<tr><td>${esc(s.name)}</td><td><code>${esc(k)}</code></td><td>${esc(s.zone)}</td><td>${esc(s.tz || "HA zone")}</td><td>${siMembers(k, s)}</td>
+    const siRows = Object.entries(c.sites).map(([k, s]) => { const vs = voiceState(s); return `<tr><td>${esc(s.name)}</td><td><code>${esc(k)}</code></td><td>${esc(s.zone)}${s.notify_radius_m ? `<div class="sub" style="margin:0">+ ${Math.round(s.notify_radius_m / 160.9344) / 10} mi notify radius</div>` : ""}</td><td>${esc(s.tz || "HA zone")}</td><td>${siMembers(k, s)}</td>
       <td>${vs ? `<b>${esc(vs)}</b>` : "On"}</td>
       <td>${vs ? `<button class="t" data-act="resume-voice" data-key="${esc(k)}">Resume voice</button>` : `<button class="t" data-act="suspend-voice" data-key="${esc(k)}">Suspend voice</button>`}<button class="t" data-act="edit-site" data-key="${esc(k)}">Edit</button><button class="t d" data-act="del-site" data-key="${esc(k)}">Remove</button></td></tr>`; }).join("");
     const o = c.options;
@@ -272,6 +272,9 @@ class NotifyRouterPanel extends HTMLElement {
         <label>Mobile devices that count as presence (optional)</label>
         ${this._picker("pd", Object.keys(h.states).filter((e) => e.startsWith("device_tracker.")).sort().map((e) => ({ id: e, label: h.states[e].attributes.friendly_name || e })), s.presence_devices, true)}
         <p class="sub">Phones, tablets and iCloud3 devices. The site counts as occupied while any of them is in this site's zone.</p>
+        <label>Also notify mobile devices within (miles of the zone center, optional)</label>
+        <input type="number" name="rad" min="0" step="0.1" value="${s.notify_radius_m ? esc(String(Math.round(s.notify_radius_m / 160.9344) / 10)) : ""}" placeholder="blank = inside the zone only">
+        <p class="sub">Extends who gets a site's push notifications without enlarging the zone. Speakers still need someone inside the zone.</p>
         <label>Still occupied for (minutes after last activity)</label><input type="number" name="pm" min="1" value="${esc(String(s.presence_minutes || 30))}">`,
         async (f) => {
           const id = act === "edit-site" ? key : f.elements.id.value.trim();
@@ -280,7 +283,8 @@ class NotifyRouterPanel extends HTMLElement {
           const pe = this._pickerValue(f, "pe"), pd = this._pickerValue(f, "pd");
           await this._svc("save_site", { site_id: id, name: f.elements.name.value, zone: f.elements.zone.value, time_zone: f.elements.tz.value,
             ...(pe.length ? { presence_entities: pe, presence_minutes: Number(f.elements.pm.value) || 30 } : {}),
-            ...(pd.length ? { presence_devices: pd } : {}) });
+            ...(pd.length ? { presence_devices: pd } : {}),
+            ...(Number(f.elements.rad.value) > 0 ? { notify_radius_miles: Number(f.elements.rad.value) } : {}) });
         });
     }
   }
