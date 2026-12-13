@@ -5,7 +5,7 @@ from homeassistant.components.sensor import SensorEntity
 from homeassistant.core import callback
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 
-from .const import DOMAIN
+from .const import DEFAULTS, DOMAIN
 
 SIGNAL = "notify_router_updated"
 
@@ -22,6 +22,7 @@ class RouterSensor(SensorEntity):
 
     def __init__(self, entry, data):
         self._data = data
+        self._entry = entry
         self._attr_unique_id = f"{entry.entry_id}_config"
 
     async def async_added_to_hass(self):
@@ -42,4 +43,5 @@ class RouterSensor(SensorEntity):
             "phones": self._data["phones"],
             "speakers": self._data["speakers"],
             "sites": self._data["sites"],
+            "options": {**DEFAULTS, **self._entry.options},
         }

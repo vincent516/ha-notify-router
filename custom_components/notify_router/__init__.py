@@ -1,18 +1,42 @@
 """Notification Router: groups, quiet hours and presence-aware delivery."""
 from __future__ import annotations
 
+from pathlib import Path
+
 import voluptuous as vol
+from homeassistant.components import frontend, panel_custom, websocket_api
+from homeassistant.components.http import StaticPathConfig
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant, ServiceCall, SupportsResponse
+from homeassistant.core import HomeAssistant, ServiceCall, SupportsResponse, callback
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.storage import Store
 
-from .const import CHANNELS, DOMAIN, PRIORITIES, QUIET_BEHAVIORS, STORAGE_KEY, STORAGE_VERSION
+from .const import CHANNELS, DEFAULTS, DOMAIN, PRIORITIES, QUIET_BEHAVIORS, STORAGE_KEY, STORAGE_VERSION
 from .router import async_route
 
 SIGNAL = "notify_router_updated"
 PLATFORMS = ["sensor"]
+PANEL_URL = "notify-router"
+VERSION = "0.4.0"
+
+
+@websocket_api.websocket_command({
+    vol.Required("type"): "notify_router/set_options",
+    vol.Required("quiet_enabled"): bool, vol.Required("dry_run"): bool,
+    vol.Required("voice_quiet_start"): cv.string, vol.Required("voice_quiet_end"): cv.string,
+})
+@websocket_api.require_admin
+@callback
+def ws_set_options(hass, connection, msg):
+    entries = hass.config_entries.async_entries(DOMAIN)
+    if not entries:
+        connection.send_error(msg["id"], "not_loaded", "Notification Router is not set up")
+        return
+    opts = {k: msg[k] for k in DEFAULTS}
+    hass.config_entries.async_update_entry(entries[0], options=opts)
+    connection.send_result(msg["id"])
+
 EMPTY = {"groups": {}, "phones": {}, "speakers": {}, "sites": {}}
 
 
@@ -25,6 +49,17 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     data = await store.async_load() or {k: dict(v) for k, v in EMPTY.items()}
     data.setdefault("sites", {})
     hass.data.setdefault(DOMAIN, {})[entry.entry_id] = data
+    if not hass.data[DOMAIN].get("_panel"):
+        websocket_api.async_register_command(hass, ws_set_options)
+        await hass.http.async_register_static_paths([StaticPathConfig(
+            "/notify_router_static/panel.js",
+            str(Path(__file__).parent / "frontend" / "panel.js"), False)])
+        hass.data[DOMAIN]["_panel"] = True
+    await panel_custom.async_register_panel(
+        hass, webcomponent_name="notify-router-panel", frontend_url_path=PANEL_URL,
+        module_url=f"/notify_router_static/panel.js?v={VERSION}", sidebar_title="Notification Router",
+        sidebar_icon="mdi:bell-cog", require_admin=True, config={})
+    entry.async_on_unload(entry.add_update_listener(lambda h, e: async_dispatcher_send(h, SIGNAL)))
 
     def ensure_groups(ids):
         for g in ids:
@@ -112,6 +147,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+    frontend.async_remove_panel(hass, PANEL_URL)
     await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     for s in ("send", "save_phone", "remove_phone", "save_speaker", "remove_speaker",
               "save_group", "remove_group", "save_site", "remove_site"):

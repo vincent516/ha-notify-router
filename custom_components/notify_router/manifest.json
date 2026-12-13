@@ -1,12 +1,17 @@
 {
   "domain": "notify_router",
   "name": "Notification Router",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "documentation": "https://github.com/vincent516/ha-notify-router",
   "issue_tracker": "https://github.com/vincent516/ha-notify-router/issues",
   "codeowners": [],
   "config_flow": true,
-  "dependencies": [],
+  "dependencies": [
+    "http",
+    "frontend",
+    "panel_custom",
+    "websocket_api"
+  ],
   "requirements": [],
   "iot_class": "calculated"
 }

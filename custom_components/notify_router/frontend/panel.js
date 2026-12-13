@@ -1,0 +1,201 @@
+/* Notification Router settings panel. Plain web component, no build step. */
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const ZONES = typeof Intl.supportedValuesOf === "function" ? Intl.supportedValuesOf("timeZone") : ["UTC"];
+const CSS = `
+:host{display:block;background:var(--primary-background-color);color:var(--primary-text-color);min-height:100vh;font-family:var(--paper-font-body1_-_font-family,Roboto,sans-serif)}
+.bar{background:var(--app-header-background-color,var(--primary-color,#03a9f4));color:var(--app-header-text-color,#fff);padding:14px 20px;display:flex;align-items:center;gap:12px;font-size:20px}
+.bar button.menu{background:none;border:0;color:inherit;font-size:22px;cursor:pointer;padding:0 6px}
+.wrap{max-width:1100px;margin:0 auto;padding:16px;display:grid;gap:16px}
+.card{background:var(--card-background-color);border-radius:12px;box-shadow:var(--ha-card-box-shadow,0 1px 3px rgba(0,0,0,.2));padding:16px}
+h2{margin:0 0 4px;font-size:18px;font-weight:500}.sub{color:var(--secondary-text-color);font-size:13px;margin:0 0 12px}
+table{width:100%;border-collapse:collapse}th{text-align:left;color:var(--secondary-text-color);font-weight:500;font-size:12px;padding:6px 8px}
+td{padding:8px;border-top:1px solid var(--divider-color);font-size:14px;vertical-align:middle}
+.chip{display:inline-block;background:var(--secondary-background-color);border-radius:10px;padding:1px 8px;margin:1px 3px 1px 0;font-size:12px}
+button.b{background:var(--primary-color,#03a9f4);color:var(--text-primary-color,#fff);border:0;border-radius:8px;padding:8px 14px;cursor:pointer;font-size:14px}
+button.t{background:none;color:var(--primary-color,#03a9f4);border:0;cursor:pointer;font-size:13px;padding:4px 6px}
+button.t.d{color:var(--error-color,#db4437)}button.o{background:none;border:1px solid var(--divider-color);color:var(--primary-text-color);border-radius:8px;padding:8px 14px;cursor:pointer}
+.row{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin:6px 0}
+dialog{border:0;border-radius:14px;padding:20px;max-width:480px;width:92%;background:var(--card-background-color);color:var(--primary-text-color)}
+dialog::backdrop{background:rgba(0,0,0,.5)}
+label{display:block;font-size:12px;color:var(--secondary-text-color);margin:10px 0 3px}
+input,select{width:100%;box-sizing:border-box;padding:8px;border-radius:8px;border:1px solid var(--divider-color);background:var(--secondary-background-color);color:var(--primary-text-color);font-size:14px}
+input[type=checkbox]{width:auto}.chk{display:inline-flex;gap:5px;align-items:center;margin:4px 10px 4px 0;font-size:14px;color:var(--primary-text-color)}
+.acts{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}.err{color:var(--error-color,#db4437);font-size:13px;margin-top:8px}
+pre{background:var(--secondary-background-color);padding:8px;border-radius:8px;font-size:12px;overflow:auto;white-space:pre-wrap}
+.empty{color:var(--secondary-text-color);padding:8px 0;font-size:14px}`;
+
+class NotifyRouterPanel extends HTMLElement {
+  constructor() { super(); this.attachShadow({ mode: "open" }); this._sig = ""; this._built = false; this._test = ""; }
+  set hass(h) { this._hass = h; if (!this._built) this._build(); this._update(); }
+  set narrow(v) { this._narrow = v; }
+  set route(v) {} set panel(v) {}
+
+  _cfg() {
+    for (const [id, s] of Object.entries(this._hass.states)) {
+      const a = s.attributes;
+      if (id.startsWith("sensor.") && a && a.phones && a.sites && a.speakers && a.options) return a;
+    }
+    return null;
+  }
+  _build() {
+    this._built = true;
+    this.shadowRoot.innerHTML = `<style>${CSS}</style>
+      <div class="bar"><button class="menu" id="menu">&#9776;</button><span>Notification Router</span></div>
+      <div class="wrap" id="main"></div><dialog id="dlg"></dialog>`;
+    const r = this.shadowRoot;
+    r.getElementById("menu").onclick = () => this.dispatchEvent(new Event("hass-toggle-menu", { bubbles: true, composed: true }));
+    r.getElementById("main").addEventListener("click", (e) => { const b = e.target.closest("[data-act]"); if (b) this._act(b.dataset.act, b.dataset.key); });
+    r.getElementById("dlg").addEventListener("click", (e) => { if (e.target.dataset.close !== undefined) r.getElementById("dlg").close(); });
+  }
+  _update() {
+    const c = this._cfg(), sig = JSON.stringify([c, this._test]);
+    if (sig === this._sig) return;
+    this._sig = sig;
+    const main = this.shadowRoot.getElementById("main");
+    if (!c) { main.innerHTML = `<div class="card"><h2>Not set up</h2><p class="sub">Add the Notification Router integration under Settings, Devices and services.</p></div>`; return; }
+    this._c = c;
+    const chips = (l) => (l || []).map((g) => `<span class="chip">${esc(g)}</span>`).join("") || `<span class="sub">none</span>`;
+    const phoneRows = Object.entries(c.phones).map(([k, p]) => `<tr><td>${esc(p.name)}<div class="sub" style="margin:0">${esc(k)}</div></td><td>${chips(p.groups)}</td>
+      <td>${p.start === p.end ? "off" : esc(p.start.slice(0, 5)) + " - " + esc(p.end.slice(0, 5))}</td><td>${esc(p.tz || "HA zone")}</td><td>${esc(p.person || "")}</td>
+      <td><button class="t" data-act="edit-phone" data-key="${esc(k)}">Edit</button><button class="t d" data-act="del-phone" data-key="${esc(k)}">Remove</button></td></tr>`).join("");
+    const spRows = Object.entries(c.speakers).map(([k, s]) => `<tr><td>${esc(this._hass.states[k]?.attributes.friendly_name || k)}<div class="sub" style="margin:0">${esc(k)}</div></td><td>${chips(s.groups)}</td><td>${esc(s.site ? (c.sites[s.site]?.name || s.site) : "none")}</td>
+      <td><button class="t" data-act="edit-speaker" data-key="${esc(k)}">Edit</button><button class="t d" data-act="del-speaker" data-key="${esc(k)}">Remove</button></td></tr>`).join("");
+    const grRows = Object.entries(c.groups).map(([k, g]) => `<tr><td>${esc(g.name)}</td><td><code>${esc(k)}</code></td><td>${Object.values(c.phones).filter((p) => p.groups.includes(k)).length} phones, ${Object.values(c.speakers).filter((p) => p.groups.includes(k)).length} speakers</td>
+      <td><button class="t" data-act="edit-group" data-key="${esc(k)}">Rename</button><button class="t d" data-act="del-group" data-key="${esc(k)}">Remove</button></td></tr>`).join("");
+    const siRows = Object.entries(c.sites).map(([k, s]) => `<tr><td>${esc(s.name)}</td><td><code>${esc(k)}</code></td><td>${esc(s.zone)}</td><td>${esc(s.tz || "HA zone")}</td>
+      <td><button class="t" data-act="edit-site" data-key="${esc(k)}">Edit</button><button class="t d" data-act="del-site" data-key="${esc(k)}">Remove</button></td></tr>`).join("");
+    const o = c.options;
+    const tbl = (head, rows, add, addAct) => `<table><tr>${head.map((h) => `<th>${h}</th>`).join("")}</tr>${rows}</table>${rows ? "" : `<div class="empty">Nothing here yet.</div>`}<div class="row"><button class="b" data-act="${addAct}">${add}</button></div>`;
+    main.innerHTML = `
+      <div class="card"><h2>Phones</h2><p class="sub">Who receives push notifications, their groups and their quiet hours. During quiet hours normal and low alerts arrive silently; time-sensitive and critical are never silenced.</p>
+        ${tbl(["Phone", "Groups", "Quiet hours", "Time zone", "Person", ""], phoneRows, "Add phone", "add-phone")}</div>
+      <div class="card"><h2>Groups</h2><p class="sub">Automations send to a group by its id.</p>${tbl(["Name", "Id", "Members", ""], grRows, "Add group", "add-group")}</div>
+      <div class="card"><h2>Speakers</h2><p class="sub">Voice announcements. A speaker follows its site's time zone and only announces a site alert when someone is at that site.</p>
+        ${tbl(["Speaker", "Groups", "Site", ""], spRows, "Add speaker", "add-speaker")}</div>
+      <div class="card"><h2>Sites</h2><p class="sub">A site is a place: a zone plus a time zone.</p>${tbl(["Name", "Id", "Zone", "Time zone", ""], siRows, "Add site", "add-site")}</div>
+      <div class="card"><h2>Global options</h2><p class="sub">Apply to every notification.</p>
+        <div class="row"><label class="chk"><input type="checkbox" id="o-q" ${o.quiet_enabled ? "checked" : ""}> Quiet hours enabled</label>
+        <label class="chk"><input type="checkbox" id="o-d" ${o.dry_run ? "checked" : ""}> Dry run (log decisions, send nothing)</label></div>
+        <div class="row"><div><label>Voice silent from</label><input type="time" id="o-s" value="${esc(o.voice_quiet_start.slice(0, 5))}"></div>
+        <div><label>Voice speaks again at</label><input type="time" id="o-e" value="${esc(o.voice_quiet_end.slice(0, 5))}"></div></div>
+        <div class="row"><button class="b" data-act="save-options">Save options</button></div></div>
+      <div class="card"><h2>Send a test</h2><p class="sub">Uses the real routing rules, including your dry run setting.</p>
+        <div class="row"><select id="t-g" style="max-width:200px">${Object.entries(c.groups).map(([k, g]) => `<option value="${esc(k)}">${esc(g.name)}</option>`).join("")}</select>
+        <select id="t-p" style="max-width:180px"><option value="normal">normal</option><option value="low">low</option><option value="time_sensitive">time sensitive</option><option value="critical">critical</option></select>
+        <select id="t-c" style="max-width:120px"><option>push</option><option>voice</option><option>both</option></select>
+        <select id="t-s" style="max-width:200px"><option value="">every site</option>${Object.entries(c.sites).map(([k, s]) => `<option value="${esc(k)}">${esc(s.name)} only</option>`).join("")}</select>
+        <button class="b" data-act="send-test">Send</button></div>${this._test ? `<pre>${esc(this._test)}</pre>` : ""}</div>`;
+  }
+
+  _groupBoxes(sel) {
+    const gs = Object.entries(this._c.groups);
+    return `<label>Groups</label>${gs.map(([k, g]) => `<label class="chk"><input type="checkbox" name="g" value="${esc(k)}" ${sel.includes(k) ? "checked" : ""}>${esc(g.name)}</label>`).join("")}
+      <label>New groups (comma separated, optional)</label><input name="newg" placeholder="e.g. guests">`;
+  }
+  _groupsValue(f) {
+    const v = [...f.querySelectorAll("input[name=g]:checked")].map((i) => i.value);
+    return [...v, ...f.elements.newg.value.split(",").map((x) => x.trim()).filter(Boolean)].join(", ");
+  }
+  _tzSelect(name, cur, blank) {
+    return `<select name="${name}"><option value="">${blank}</option>${ZONES.map((z) => `<option ${z === cur ? "selected" : ""}>${esc(z)}</option>`).join("")}</select>`;
+  }
+  _open(title, body, onSave, saveLabel = "Save") {
+    const d = this.shadowRoot.getElementById("dlg");
+    d.innerHTML = `<form method="dialog"><h2>${esc(title)}</h2>${body}<div class="err" id="err"></div>
+      <div class="acts"><button type="button" class="o" data-close>Cancel</button><button class="b" id="ok" type="submit">${saveLabel}</button></div></form>`;
+    const f = d.querySelector("form");
+    f.onsubmit = async (e) => {
+      e.preventDefault();
+      try { await onSave(f); d.close(); } catch (x) { d.querySelector("#err").textContent = x.message || String(x); }
+    };
+    d.showModal();
+  }
+  _svc(s, data) { return this._hass.callService("notify_router", s, data); }
+
+  _act(act, key) {
+    const c = this._c, h = this._hass;
+    if (act === "save-options") {
+      const r = this.shadowRoot;
+      return h.callWS({ type: "notify_router/set_options", quiet_enabled: r.getElementById("o-q").checked, dry_run: r.getElementById("o-d").checked,
+        voice_quiet_start: r.getElementById("o-s").value + ":00", voice_quiet_end: r.getElementById("o-e").value + ":00" });
+    }
+    if (act === "send-test") {
+      const r = this.shadowRoot, g = r.getElementById("t-g").value, site = r.getElementById("t-s").value;
+      return h.callWS({ type: "call_service", domain: "notify_router", service: "send", return_response: true,
+        service_data: { target: g, title: "Notification Router test", message: "Test notification from the settings page.", priority: r.getElementById("t-p").value,
+          channel: r.getElementById("t-c").value, site: site ? [site] : [], tag: "router-test" } })
+        .then((res) => { this._test = (res.response?.decisions || []).join("\n") || "No decisions returned"; this._sig = ""; this._update(); })
+        .catch((e) => { this._test = "Error: " + (e.message || e); this._sig = ""; this._update(); });
+    }
+    if (act.startsWith("del-")) {
+      const kind = act.slice(4), name = { phone: c.phones, speaker: c.speakers, group: c.groups, site: c.sites }[kind][key];
+      const label = name.name || key;
+      return this._open(`Remove ${kind}`, `<p>Remove <b>${esc(label)}</b>?${kind === "group" ? " It is taken off every phone and speaker." : ""}</p>`, async () => {
+        if (kind === "phone") await this._svc("remove_phone", { notify_service: key });
+        if (kind === "speaker") await this._svc("remove_speaker", { entity_id: key });
+        if (kind === "group") await this._svc("remove_group", { group_id: key });
+        if (kind === "site") await this._svc("remove_site", { site_id: key });
+      }, "Remove");
+    }
+    if (act === "add-phone" || act === "edit-phone") {
+      const p = act === "edit-phone" ? c.phones[key] : { notify_service: "", name: "", groups: [], start: "22:00:00", end: "08:00:00", tz: "", person: "" };
+      const svcs = Object.keys(h.services.notify || {}).filter((s) => s.startsWith("mobile_app_")).sort();
+      const persons = Object.keys(h.states).filter((e) => e.startsWith("person."));
+      return this._open(act === "add-phone" ? "Add phone" : "Edit phone", `
+        <label>Phone</label><select name="svc" ${act === "edit-phone" ? "disabled" : ""}>${svcs.map((s) => `<option ${s === p.notify_service ? "selected" : ""}>${esc(s)}</option>`).join("")}</select>
+        <label>Name</label><input name="name" value="${esc(p.name)}" placeholder="shown in lists">
+        ${this._groupBoxes(p.groups)}
+        <div class="row"><div><label>Quiet from</label><input type="time" name="start" value="${esc(p.start.slice(0, 5))}"></div><div><label>Quiet until</label><input type="time" name="end" value="${esc(p.end.slice(0, 5))}"></div></div>
+        <p class="sub">Same start and end turns quiet hours off.</p>
+        <label>Time zone</label>${this._tzSelect("tz", p.tz, "Home Assistant's time zone")}
+        <label>Person (for site filtering)</label><select name="person"><option value="">none</option>${persons.map((e) => `<option value="${esc(e)}" ${e === p.person ? "selected" : ""}>${esc(h.states[e].attributes.friendly_name || e)}</option>`).join("")}</select>`,
+        async (f) => {
+          const svc = act === "edit-phone" ? key : f.elements.svc.value;
+          if (!svc) throw new Error("Pick a phone");
+          const groups = this._groupsValue(f);
+          if (!groups) throw new Error("Choose at least one group");
+          await this._svc("save_phone", { notify_service: svc, name: f.elements.name.value || svc, groups, quiet_start: f.elements.start.value + ":00",
+            quiet_end: f.elements.end.value + ":00", time_zone: f.elements.tz.value, ...(f.elements.person.value ? { person: f.elements.person.value } : {}) });
+        });
+    }
+    if (act === "add-speaker" || act === "edit-speaker") {
+      const s = act === "edit-speaker" ? c.speakers[key] : { groups: [], site: "" };
+      const ents = Object.keys(h.states).filter((e) => e.startsWith("notify.")).sort();
+      return this._open(act === "add-speaker" ? "Add speaker" : "Edit speaker", `
+        <label>Speaker (notify entity)</label><select name="ent" ${act === "edit-speaker" ? "disabled" : ""}>${ents.map((e) => `<option value="${esc(e)}" ${e === key ? "selected" : ""}>${esc(h.states[e].attributes.friendly_name || e)}</option>`).join("")}</select>
+        ${this._groupBoxes(s.groups)}
+        <label>Site</label><select name="site"><option value="">none</option>${Object.entries(c.sites).map(([k, x]) => `<option value="${esc(k)}" ${k === s.site ? "selected" : ""}>${esc(x.name)}</option>`).join("")}</select>`,
+        async (f) => {
+          const groups = this._groupsValue(f);
+          if (!groups) throw new Error("Choose at least one group");
+          await this._svc("save_speaker", { entity_id: act === "edit-speaker" ? key : f.elements.ent.value, groups, site: f.elements.site.value });
+        });
+    }
+    if (act === "add-group" || act === "edit-group") {
+      const g = act === "edit-group" ? c.groups[key] : { name: "" };
+      return this._open(act === "add-group" ? "Add group" : "Rename group", `
+        <label>Id (used by automations)</label><input name="id" value="${act === "edit-group" ? esc(key) : ""}" ${act === "edit-group" ? "disabled" : ""} placeholder="e.g. household">
+        <label>Name</label><input name="name" value="${esc(g.name)}">`,
+        async (f) => {
+          const id = act === "edit-group" ? key : f.elements.id.value.trim();
+          if (!id) throw new Error("Enter an id");
+          await this._svc("save_group", { group_id: id, name: f.elements.name.value });
+        });
+    }
+    if (act === "add-site" || act === "edit-site") {
+      const s = act === "edit-site" ? c.sites[key] : { name: "", zone: "", tz: "" };
+      const zones = Object.keys(h.states).filter((e) => e.startsWith("zone."));
+      return this._open(act === "add-site" ? "Add site" : "Edit site", `
+        <label>Id</label><input name="id" value="${act === "edit-site" ? esc(key) : ""}" ${act === "edit-site" ? "disabled" : ""} placeholder="e.g. cabin">
+        <label>Name</label><input name="name" value="${esc(s.name)}">
+        <label>Zone</label><select name="zone">${zones.map((e) => `<option value="${esc(e)}" ${e === s.zone ? "selected" : ""}>${esc(h.states[e].attributes.friendly_name || e)}</option>`).join("")}</select>
+        <label>Time zone</label>${this._tzSelect("tz", s.tz, "Home Assistant's time zone")}`,
+        async (f) => {
+          const id = act === "edit-site" ? key : f.elements.id.value.trim();
+          if (!id) throw new Error("Enter an id");
+          await this._svc("save_site", { site_id: id, name: f.elements.name.value, zone: f.elements.zone.value, time_zone: f.elements.tz.value });
+        });
+    }
+  }
+}
+customElements.define("notify-router-panel", NotifyRouterPanel);
