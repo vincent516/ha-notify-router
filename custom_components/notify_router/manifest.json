@@ -1,7 +1,7 @@
 {
   "domain": "notify_router",
   "name": "Notification Router",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "documentation": "https://github.com/vincent516/ha-notify-router",
   "issue_tracker": "https://github.com/vincent516/ha-notify-router/issues",
   "codeowners": [],

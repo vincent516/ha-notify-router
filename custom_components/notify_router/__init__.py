@@ -10,7 +10,7 @@ from homeassistant.helpers.storage import Store
 from .const import CHANNELS, DOMAIN, PRIORITIES, QUIET_BEHAVIORS, STORAGE_KEY, STORAGE_VERSION
 from .router import async_route
 
-EMPTY = {"groups": {}, "phones": {}, "speakers": {}}
+EMPTY = {"groups": {}, "phones": {}, "speakers": {}, "sites": {}}
 
 
 def _ids(s: str) -> list[str]:
@@ -20,6 +20,7 @@ def _ids(s: str) -> list[str]:
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     store = Store(hass, STORAGE_VERSION, STORAGE_KEY)
     data = await store.async_load() or {k: dict(v) for k, v in EMPTY.items()}
+    data.setdefault("sites", {})
     hass.data.setdefault(DOMAIN, {})[entry.entry_id] = data
 
     def ensure_groups(ids):
@@ -49,7 +50,22 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     async def save_speaker(call: ServiceCall):
         groups = _ids(call.data["groups"])
         ensure_groups(groups)
-        data["speakers"][call.data["entity_id"]] = {"groups": groups}
+        data["speakers"][call.data["entity_id"]] = {
+            "groups": groups, "site": _ids(call.data["site"])[0] if call.data.get("site") else None}
+        await save()
+
+    async def save_site(call: ServiceCall):
+        sid = _ids(call.data["site_id"])[0]
+        data["sites"][sid] = {"name": call.data.get("name") or sid.replace("_", " ").title(),
+                              "zone": call.data["zone"], "tz": call.data.get("time_zone") or None}
+        await save()
+
+    async def remove_site(call: ServiceCall):
+        sid = _ids(call.data["site_id"])[0]
+        data["sites"].pop(sid, None)
+        for sp in data["speakers"].values():
+            if sp.get("site") == sid:
+                sp["site"] = None
         await save()
 
     async def remove_speaker(call: ServiceCall):
@@ -74,13 +90,17 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         vol.Optional("target", default=""): cv.string,
         vol.Optional("priority", default="normal"): vol.In(PRIORITIES),
         vol.Optional("channel", default="push"): vol.In(CHANNELS),
-        vol.Optional("site"): cv.entity_id, vol.Optional("quiet_behavior"): vol.In(QUIET_BEHAVIORS),
+        vol.Optional("site", default=[]): vol.All(cv.ensure_list, [cv.string]),
+        vol.Optional("if_nobody_there", default="drop"): vol.In(["drop", "everyone"]),
+        vol.Optional("quiet_behavior"): vol.In(QUIET_BEHAVIORS),
         vol.Optional("tag"): cv.string, vol.Optional("data"): dict,
     }), supports_response=SupportsResponse.OPTIONAL)
     reg(DOMAIN, "save_phone", save_phone)
     reg(DOMAIN, "remove_phone", remove_phone)
     reg(DOMAIN, "save_speaker", save_speaker)
     reg(DOMAIN, "remove_speaker", remove_speaker)
+    reg(DOMAIN, "save_site", save_site)
+    reg(DOMAIN, "remove_site", remove_site)
     reg(DOMAIN, "save_group", save_group)
     reg(DOMAIN, "remove_group", remove_group)
     return True
@@ -88,7 +108,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     for s in ("send", "save_phone", "remove_phone", "save_speaker", "remove_speaker",
-              "save_group", "remove_group"):
+              "save_group", "remove_group", "save_site", "remove_site"):
         hass.services.async_remove(DOMAIN, s)
     hass.data[DOMAIN].pop(entry.entry_id, None)
     return True

@@ -35,14 +35,37 @@ def local_now(tz_name: str | None) -> datetime:
     return dt_util.utcnow().astimezone(tz)
 
 
-def person_near(hass: HomeAssistant, person: str | None, zone: str | None) -> bool:
-    """True if no filter applies or the person is in the zone. Fails open."""
-    if not zone or not person:
+def _zone_persons(hass: HomeAssistant, zone: str) -> list[str] | None:
+    st = hass.states.get(zone)
+    if st is None:
+        return None
+    return list(st.attributes.get("persons") or [])
+
+
+def resolve_sites(store: dict, ids: list[str]) -> list[dict]:
+    """Site ids (or bare zone entity ids) to site dicts."""
+    out = []
+    for s in ids:
+        if s in store.get("sites", {}):
+            out.append(store["sites"][s] | {"id": s})
+        elif s.startswith("zone."):
+            out.append({"id": s, "zone": s, "tz": None})
+    return out
+
+
+def person_near(hass: HomeAssistant, person: str | None, sites: list[dict]) -> bool:
+    """True if no filter applies or the person is in any site zone. Fails open."""
+    if not sites or not person:
         return True
-    zst, pst = hass.states.get(zone), hass.states.get(person)
-    if zst is None or pst is None:
+    known = [p for p in (_zone_persons(hass, s["zone"]) for s in sites) if p is not None]
+    if not known:
         return True
-    return person in (zst.attributes.get("persons") or [])
+    return any(person in p for p in known)
+
+
+def site_occupied(hass: HomeAssistant, site: dict) -> bool:
+    persons = _zone_persons(hass, site["zone"])
+    return True if persons is None else bool(persons)
 
 
 async def async_route(hass: HomeAssistant, store: dict, opts: dict, call: dict) -> list[str]:
@@ -52,20 +75,23 @@ async def async_route(hass: HomeAssistant, store: dict, opts: dict, call: dict) 
     qb = call.get("quiet_behavior") or DEFAULT_QB.get(prio, "silent")
     ch = call.get("channel", "push")
     gid = (call.get("target") or "").removeprefix("notify_")
-    site = call.get("site")
+    sites = resolve_sites(store, call.get("site") or [])
+    fallback = call.get("if_nobody_there", "drop")
     dry = opts[CONF_DRY_RUN]
     log: list[str] = []
 
     if ch in ("push", "both"):
-        for key, ph in store["phones"].items():
-            if gid not in ph.get("groups", []):
-                continue
-            now = local_now(ph.get("tz")).time()
-            quiet = opts[CONF_QUIET_ENABLED] and in_window(
-                now, _t(ph["start"]), _t(ph["end"]))
-            if not person_near(hass, ph.get("person"), site):
+        members = {k: p for k, p in store["phones"].items() if gid in p.get("groups", [])}
+        near = {k: person_near(hass, p.get("person"), sites) for k, p in members.items()}
+        if sites and members and not any(near.values()) and fallback == "everyone":
+            near = {k: True for k in members}
+            log.append("nobody at site: sending to whole group")
+        for key, ph in members.items():
+            if not near[key]:
                 log.append(f"{key}: away")
                 continue
+            now = local_now(ph.get("tz")).time()
+            quiet = opts[CONF_QUIET_ENABLED] and in_window(now, _t(ph["start"]), _t(ph["end"]))
             mode = qb if quiet else "deliver"
             if mode == "drop":
                 log.append(f"{key}: dropped (quiet)")
@@ -89,16 +115,30 @@ async def async_route(hass: HomeAssistant, store: dict, opts: dict, call: dict) 
                     blocking=False)
 
     if ch in ("voice", "both"):
-        spk = [e for e, s in store["speakers"].items() if gid in s.get("groups", [])]
-        now = local_now(None).time()
-        quiet = opts[CONF_QUIET_ENABLED] and in_window(
-            now, _t(opts[CONF_VOICE_START]), _t(opts[CONF_VOICE_END]))
-        speak = (not quiet) or qb == "deliver"
-        log.append(f"voice {len(spk)} speaker(s): {'deliver' if speak else 'drop'}")
-        if speak and spk and not dry:
+        speak_to: list[str] = []
+        for ent, sp in store["speakers"].items():
+            if gid not in sp.get("groups", []):
+                continue
+            site = store.get("sites", {}).get(sp.get("site") or "")
+            if sites:
+                if not site or sp["site"] not in {s["id"] for s in sites}:
+                    log.append(f"{ent}: other site")
+                    continue
+                if not site_occupied(hass, site) and fallback != "everyone":
+                    log.append(f"{ent}: nobody at site")
+                    continue
+            now = local_now(site["tz"] if site else None).time()
+            quiet = opts[CONF_QUIET_ENABLED] and in_window(
+                now, _t(opts[CONF_VOICE_START]), _t(opts[CONF_VOICE_END]))
+            if quiet and qb != "deliver":
+                log.append(f"{ent}: dropped (quiet)")
+                continue
+            log.append(f"{ent}: deliver")
+            speak_to.append(ent)
+        if speak_to and not dry:
             await hass.services.async_call(
                 "notify", "send_message", {"message": call["message"]},
-                target={"entity_id": spk}, blocking=False)
+                target={"entity_id": speak_to}, blocking=False)
     if not log:
         log.append(f"no recipients in group '{gid}'")
     _LOGGER.info("notify_router %s: %s", gid, "; ".join(log))

@@ -7,8 +7,10 @@ One action to notify groups of phones and speakers, with:
   Normal and low priority arrive silently (iOS passive) instead of being suppressed;
   time-sensitive and critical are never silenced.
 - **Voice announcements** on speakers (`notify.*` entities) with a shared quiet window.
-- **Presence filtering**: `site: zone.home` only notifies people currently in that zone
-  (appliance alerts for the house you're in); omit `site` for security alerts to reach everyone.
+- **Sites**: a site is a named place (a zone plus a time zone), for example a second home or an office.
+  Speakers belong to a site and follow its time zone for quiet hours. An alert with `site: [home]`
+  reaches only people at that site and speakers in it, and speakers stay quiet if nobody is there.
+  Omit `site` (security alerts) to reach everyone. `if_nobody_there: everyone` is the fallback.
 - **Dry run** option that logs decisions without sending.
 
 ## Install
@@ -23,11 +25,11 @@ data:
   message: Cycle complete
   target: household
   channel: both
-  site: zone.home
+  site: [home]
 ```
 Manage config with `notify_router.save_phone / remove_phone / save_speaker / remove_speaker /
-save_group / remove_group` (all have forms under Developer tools → Actions), or put them
+save_group / remove_group / save_site / remove_site` (all have forms under Developer tools → Actions), or put them
 on a dashboard as buttons.
 
 ## Status
-v0.1: backend and services. Not yet tested on a live instance; a sidebar panel is planned.
+v0.2: sites, backend and services. Not yet tested on a live instance; a sidebar panel is planned.

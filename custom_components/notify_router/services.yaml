@@ -5,7 +5,8 @@ send:
     target: {example: household, selector: {text: {}}}
     priority: {default: normal, selector: {select: {options: [critical, time_sensitive, normal, low]}}}
     channel: {default: push, selector: {select: {options: [push, voice, both]}}}
-    site: {description: Only deliver to people currently in this zone, selector: {entity: {domain: zone}}}
+    site: {description: "Site id(s) or zone entity. Only people at these sites, and speakers belonging to them, are notified. Leave empty for everyone.", selector: {object: {}}}
+    if_nobody_there: {default: drop, description: "What to do when nobody is at the site", selector: {select: {options: [drop, everyone]}}}
     quiet_behavior: {description: Override what happens in quiet hours, selector: {select: {options: [deliver, silent, drop]}}}
     tag: {selector: {text: {}}}
     data: {description: Extra mobile_app data, selector: {object: {}}}
@@ -25,6 +26,16 @@ save_speaker:
   fields:
     entity_id: {required: true, selector: {entity: {domain: notify}}}
     groups: {required: true, selector: {text: {}}}
+    site: {description: Site this speaker is in (sets its time zone and presence), selector: {text: {}}}
+save_site:
+  fields:
+    site_id: {required: true, example: hoboken, selector: {text: {}}}
+    name: {selector: {text: {}}}
+    zone: {required: true, selector: {entity: {domain: zone}}}
+    time_zone: {description: "IANA zone, e.g. America/Chicago; blank = Home Assistant zone", selector: {text: {}}}
+remove_site:
+  fields:
+    site_id: {required: true, selector: {text: {}}}
 remove_speaker:
   fields:
     entity_id: {required: true, selector: {entity: {domain: notify}}}
