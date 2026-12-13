@@ -19,7 +19,7 @@ dialog{border:0;border-radius:14px;padding:20px;max-width:480px;width:92%;backgr
 dialog::backdrop{background:rgba(0,0,0,.5)}
 label{display:block;font-size:12px;color:var(--secondary-text-color);margin:10px 0 3px}
 input,select{width:100%;box-sizing:border-box;padding:8px;border-radius:8px;border:1px solid var(--divider-color);background:var(--secondary-background-color);color:var(--primary-text-color);font-size:14px}
-input[type=checkbox]{width:auto}.chk{display:inline-flex;gap:5px;align-items:center;margin:4px 10px 4px 0;font-size:14px;color:var(--primary-text-color)}
+.mem{margin:4px 0 0;padding-left:18px;font-size:13px}input[type=checkbox]{width:auto}.chk{display:inline-flex;gap:5px;align-items:center;margin:4px 10px 4px 0;font-size:14px;color:var(--primary-text-color)}
 .acts{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}.err{color:var(--error-color,#db4437);font-size:13px;margin-top:8px}
 pre{background:var(--secondary-background-color);padding:8px;border-radius:8px;font-size:12px;overflow:auto;white-space:pre-wrap}
 .empty{color:var(--secondary-text-color);padding:8px 0;font-size:14px}`;
@@ -45,6 +45,8 @@ class NotifyRouterPanel extends HTMLElement {
     const r = this.shadowRoot;
     r.getElementById("menu").onclick = () => this.dispatchEvent(new Event("hass-toggle-menu", { bubbles: true, composed: true }));
     r.getElementById("main").addEventListener("click", (e) => { const b = e.target.closest("[data-act]"); if (b) this._act(b.dataset.act, b.dataset.key); });
+    this._open = new Set();
+    r.getElementById("main").addEventListener("toggle", (e) => { const k = e.target.dataset?.k; if (k) e.target.open ? this._open.add(k) : this._open.delete(k); }, true);
     r.getElementById("dlg").addEventListener("click", (e) => { if (e.target.dataset.close !== undefined) r.getElementById("dlg").close(); });
   }
   _update() {
@@ -60,7 +62,20 @@ class NotifyRouterPanel extends HTMLElement {
       <td><button class="t" data-act="edit-phone" data-key="${esc(k)}">Edit</button><button class="t d" data-act="del-phone" data-key="${esc(k)}">Remove</button></td></tr>`).join("");
     const spRows = Object.entries(c.speakers).map(([k, s]) => `<tr><td>${esc(this._hass.states[k]?.attributes.friendly_name || k)}<div class="sub" style="margin:0">${esc(k)}</div></td><td>${chips(s.groups)}</td><td>${esc(s.site ? (c.sites[s.site]?.name || s.site) : "none")}</td>
       <td><button class="t" data-act="edit-speaker" data-key="${esc(k)}">Edit</button><button class="t d" data-act="del-speaker" data-key="${esc(k)}">Remove</button></td></tr>`).join("");
-    const grRows = Object.entries(c.groups).map(([k, g]) => `<tr><td>${esc(g.name)}</td><td><code>${esc(k)}</code></td><td>${Object.values(c.phones).filter((p) => p.groups.includes(k)).length} phones, ${Object.values(c.speakers).filter((p) => p.groups.includes(k)).length} speakers</td>
+    const fname = (e) => this._hass.states[e]?.attributes.friendly_name || e;
+    const det = (key, label, items) => `<details data-k="${esc(key)}" ${this._open.has(key) ? "open" : ""}><summary class="sub" style="cursor:pointer">${label}</summary>${
+      items.length ? `<ul class="mem">${items.map((i) => `<li>${i}</li>`).join("")}</ul>` : `<div class="sub">nothing configured</div>`}</details>`;
+    const grMembers = (k) => {
+      const ph = Object.values(c.phones).filter((p) => p.groups.includes(k)).map((p) => `${esc(p.name)} <span class="sub">phone</span>`);
+      const sp = Object.entries(c.speakers).filter(([, x]) => x.groups.includes(k)).map(([e]) => `${esc(fname(e))} <span class="sub">speaker</span>`);
+      return det("g:" + k, `${ph.length} phones, ${sp.length} speakers`, [...ph, ...sp]);
+    };
+    const siMembers = (k, s) => {
+      const sp = Object.entries(c.speakers).filter(([, x]) => x.site === k).map(([e]) => `${esc(fname(e))} <span class="sub">speaker</span>`);
+      const pe = (s.presence_entities || []).map((e) => `${esc(fname(e))} <span class="sub">presence sensor</span>`);
+      return det("s:" + k, `${sp.length} speakers, ${pe.length} presence sensors`, [...sp, ...pe]);
+    };
+    const grRows = Object.entries(c.groups).map(([k, g]) => `<tr><td>${esc(g.name)}</td><td><code>${esc(k)}</code></td><td>${grMembers(k)}</td>
       <td><button class="t" data-act="edit-group" data-key="${esc(k)}">Rename</button><button class="t d" data-act="del-group" data-key="${esc(k)}">Remove</button></td></tr>`).join("");
     const voiceState = (s) => {
       const u = s.voice_suspended_until;
@@ -69,7 +84,7 @@ class NotifyRouterPanel extends HTMLElement {
       const d = new Date(u);
       return d > new Date() ? "Suspended until " + d.toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" }) : null;
     };
-    const siRows = Object.entries(c.sites).map(([k, s]) => { const vs = voiceState(s); return `<tr><td>${esc(s.name)}</td><td><code>${esc(k)}</code></td><td>${esc(s.zone)}</td><td>${esc(s.tz || "HA zone")}${(s.presence_entities || []).length ? `<div class="sub" style="margin:0">+${s.presence_entities.length} presence sensor${s.presence_entities.length > 1 ? "s" : ""}</div>` : ""}</td>
+    const siRows = Object.entries(c.sites).map(([k, s]) => { const vs = voiceState(s); return `<tr><td>${esc(s.name)}</td><td><code>${esc(k)}</code></td><td>${esc(s.zone)}</td><td>${esc(s.tz || "HA zone")}</td><td>${siMembers(k, s)}</td>
       <td>${vs ? `<b>${esc(vs)}</b>` : "On"}</td>
       <td>${vs ? `<button class="t" data-act="resume-voice" data-key="${esc(k)}">Resume voice</button>` : `<button class="t" data-act="suspend-voice" data-key="${esc(k)}">Suspend voice</button>`}<button class="t" data-act="edit-site" data-key="${esc(k)}">Edit</button><button class="t d" data-act="del-site" data-key="${esc(k)}">Remove</button></td></tr>`; }).join("");
     const o = c.options;
@@ -88,7 +103,7 @@ class NotifyRouterPanel extends HTMLElement {
       <div class="card"><h2>Groups</h2><p class="sub">Automations send to a group by its id.</p>${tbl(["Name", "Id", "Members", ""], grRows, "Add group", "add-group")}</div>
       <div class="card"><h2>Speakers</h2><p class="sub">Voice announcements. A speaker follows its site's time zone and only announces a site alert when someone is at that site.</p>
         ${tbl(["Speaker", "Groups", "Site", ""], spRows, "Add speaker", "add-speaker")}</div>
-      <div class="card"><h2>Sites</h2><p class="sub">A site is a place: a zone plus a time zone. Voice can be suspended per site; critical alerts are still spoken.</p>${tbl(["Name", "Id", "Zone", "Time zone", "Voice", ""], siRows, "Add site", "add-site")}</div>
+      <div class="card"><h2>Sites</h2><p class="sub">A site is a place: a zone plus a time zone. Voice can be suspended per site; critical alerts are still spoken.</p>${tbl(["Name", "Id", "Zone", "Time zone", "Devices", "Voice", ""], siRows, "Add site", "add-site")}</div>
       <div class="card"><h2>Global options</h2><p class="sub">Apply to every notification.</p>
         <div class="row"><label class="chk"><input type="checkbox" id="o-q" ${o.quiet_enabled ? "checked" : ""}> Quiet hours enabled</label>
         <label class="chk"><input type="checkbox" id="o-d" ${o.dry_run ? "checked" : ""}> Dry run (log decisions, send nothing)</label></div>

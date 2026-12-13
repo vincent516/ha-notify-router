@@ -22,7 +22,7 @@ from .router import async_route, record_activity
 SIGNAL = "notify_router_updated"
 PLATFORMS = ["sensor"]
 PANEL_URL = "notify-router"
-VERSION = "0.5.4"
+VERSION = "0.5.5"
 
 
 @websocket_api.websocket_command({
