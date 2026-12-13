@@ -101,14 +101,15 @@ class NotifyRouterPanel extends HTMLElement {
       <div class="card"><h2>Phones</h2><p class="sub">Who receives push notifications, their groups and their quiet hours. During quiet hours normal alerts arrive silently; time-sensitive and critical are never silenced.</p>
         ${tbl(["Phone", "Groups", "Quiet hours", "Time zone", "Person", ""], phoneRows, "Add phone", "add-phone")}</div>
       <div class="card"><h2>Groups</h2><p class="sub">Automations send to a group by its id.</p>${tbl(["Name", "Id", "Members", ""], grRows, "Add group", "add-group")}</div>
-      <div class="card"><h2>Speakers</h2><p class="sub">Voice announcements. A speaker follows its site's time zone and only announces a site alert when someone is at that site.</p>
+      <div class="card"><h2>Speakers</h2><p class="sub">Voice announcements. A speaker follows its site's local time zone for voice quiet hours and only announces a site alert when someone is at that site.</p>
         ${tbl(["Speaker", "Groups", "Site", ""], spRows, "Add speaker", "add-speaker")}</div>
       <div class="card"><h2>Sites</h2><p class="sub">A site is a place: a zone plus a time zone. Voice can be suspended per site; critical alerts are still spoken.</p>${tbl(["Name", "Id", "Zone", "Time zone", "Devices", "Voice", ""], siRows, "Add site", "add-site")}</div>
       <div class="card"><h2>Global options</h2><p class="sub">Apply to every notification.</p>
         <div class="row"><label class="chk"><input type="checkbox" id="o-q" ${o.quiet_enabled ? "checked" : ""}> Quiet hours enabled</label>
         <label class="chk"><input type="checkbox" id="o-d" ${o.dry_run ? "checked" : ""}> Dry run (log decisions, send nothing)</label></div>
-        <div class="row"><div><label>Voice silent from</label><input type="time" id="o-s" value="${esc(o.voice_quiet_start.slice(0, 5))}"></div>
-        <div><label>Voice speaks again at</label><input type="time" id="o-e" value="${esc(o.voice_quiet_end.slice(0, 5))}"></div></div>
+        <div class="row"><div><label>Voice silent from (site local time)</label><input type="time" id="o-s" value="${esc(o.voice_quiet_start.slice(0, 5))}"></div>
+        <div><label>Voice speaks again at (site local time)</label><input type="time" id="o-e" value="${esc(o.voice_quiet_end.slice(0, 5))}"></div></div>
+        <p class="sub">The voice quiet window is one setting, but each speaker applies it in its own site's time zone (see Sites). With a window starting at ${esc(o.voice_quiet_start.slice(0, 5))}, speakers at each site go quiet when it is ${esc(o.voice_quiet_start.slice(0, 5))} where they are. Speakers with no site use Home Assistant's time zone. Phones have their own quiet hours.</p>
         <div class="row"><button class="b" data-act="save-options">Save options</button></div></div>
       <div class="card"><h2>Send a test</h2><p class="sub">Uses the real routing rules, including your dry run setting.</p>
         <div class="row"><select id="t-g" style="max-width:200px">${Object.entries(c.groups).map(([k, g]) => `<option value="${esc(k)}">${esc(g.name)}</option>`).join("")}</select>
