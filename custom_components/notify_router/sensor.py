@@ -16,7 +16,7 @@ async def async_setup_entry(hass, entry, async_add_entities):
 
 class RouterSensor(SensorEntity):
     _attr_has_entity_name = True
-    _attr_name = "Configuration"
+    _attr_name = "Notification Router configuration"
     _attr_icon = "mdi:bell-cog"
     _attr_should_poll = False
 
