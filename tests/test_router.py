@@ -106,3 +106,11 @@ def test_activity_log_is_capped_and_ordered():
     assert len(log) == router.ACTIVITY_LIMIT
     assert log[-1]["message"] == f"m{router.ACTIVITY_LIMIT + 4}" and log[0]["message"] == "m5"
     assert log[-1]["site"] == ["a"] and log[-1]["decisions"] == ["p1: silent"]
+
+
+def test_voice_never_crosses_locations():
+    h = Hass({"zone.a": ["person.x"], "zone.b": []})
+    out = run(h, channel="voice", priority="critical")  # no site
+    assert "notify.sa: deliver" in out and "notify.sb: nobody at site" in out
+    out = run(h, channel="voice", priority="critical", site=["b"])
+    assert "notify.sa: other site" in out and "notify.sb: nobody at site" in out

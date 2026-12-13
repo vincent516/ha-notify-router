@@ -124,9 +124,12 @@ async def async_route(hass: HomeAssistant, store: dict, opts: dict, call: dict) 
                 if not site or sp["site"] not in {s["id"] for s in sites}:
                     log.append(f"{ent}: other site")
                     continue
-                if not site_occupied(hass, site) and fallback != "everyone":
-                    log.append(f"{ent}: nobody at site")
-                    continue
+            # Voice never crosses locations: a speaker only speaks when
+            # someone is at its own site (unless the alert asks for
+            # if_nobody_there=everyone).
+            if site and not site_occupied(hass, site) and fallback != "everyone":
+                log.append(f"{ent}: nobody at site")
+                continue
             now = local_now(site["tz"] if site else None).time()
             quiet = opts[CONF_QUIET_ENABLED] and in_window(
                 now, _t(opts[CONF_VOICE_START]), _t(opts[CONF_VOICE_END]))
