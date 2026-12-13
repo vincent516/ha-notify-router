@@ -171,7 +171,7 @@ class NotifyRouterPanel extends HTMLElement {
     }
     if (act === "add-phone" || act === "edit-phone") {
       const p = act === "edit-phone" ? c.phones[key] : { notify_service: "", name: "", groups: [], start: "22:00:00", end: "08:00:00", tz: "", person: "" };
-      const svcs = Object.keys(h.services.notify || {}).filter((s) => s.startsWith("mobile_app_")).sort();
+      const svcs = Object.keys(h.services.notify || {}).filter((s) => s.startsWith("mobile_app_") && (act === "edit-phone" || !(s in c.phones))).sort();
       const persons = Object.keys(h.states).filter((e) => e.startsWith("person."));
       return this._open(act === "add-phone" ? "Add phone" : "Edit phone", `
         <label>Phone</label><select name="svc" ${act === "edit-phone" ? "disabled" : ""}>${svcs.map((s) => `<option ${s === p.notify_service ? "selected" : ""}>${esc(s)}</option>`).join("")}</select>
@@ -183,7 +183,8 @@ class NotifyRouterPanel extends HTMLElement {
         <label>Person (for site filtering)</label><select name="person"><option value="">none</option>${persons.map((e) => `<option value="${esc(e)}" ${e === p.person ? "selected" : ""}>${esc(h.states[e].attributes.friendly_name || e)}</option>`).join("")}</select>`,
         async (f) => {
           const svc = act === "edit-phone" ? key : f.elements.svc.value;
-          if (!svc) throw new Error("Pick a phone");
+          if (!svc) throw new Error(act === "add-phone" && !svcs.length ? "Every phone is already added" : "Pick a phone");
+          if (act === "add-phone" && c.phones[svc]) throw new Error("That phone is already added. Edit it instead.");
           const groups = this._groupsValue(f);
           if (!groups) throw new Error("Choose at least one group");
           await this._svc("save_phone", { notify_service: svc, name: f.elements.name.value || svc, groups, quiet_start: f.elements.start.value + ":00",
@@ -192,13 +193,15 @@ class NotifyRouterPanel extends HTMLElement {
     }
     if (act === "add-speaker" || act === "edit-speaker") {
       const s = act === "edit-speaker" ? c.speakers[key] : { groups: [], site: "" };
-      const ents = Object.keys(h.states).filter((e) => e.startsWith("notify.")).sort();
+      const ents = Object.keys(h.states).filter((e) => e.startsWith("notify.") && (act === "edit-speaker" || !(e in c.speakers))).sort();
       return this._open(act === "add-speaker" ? "Add speaker" : "Edit speaker", `
         <label>Speaker (notify entity)</label><select name="ent" ${act === "edit-speaker" ? "disabled" : ""}>${ents.map((e) => `<option value="${esc(e)}" ${e === key ? "selected" : ""}>${esc(h.states[e].attributes.friendly_name || e)}</option>`).join("")}</select>
         ${this._groupBoxes(s.groups)}
         <label>Site</label><select name="site"><option value="">none</option>${Object.entries(c.sites).map(([k, x]) => `<option value="${esc(k)}" ${k === s.site ? "selected" : ""}>${esc(x.name)}</option>`).join("")}</select>`,
         async (f) => {
           const groups = this._groupsValue(f);
+          if (act === "add-speaker" && !f.elements.ent.value) throw new Error("Every speaker is already added");
+          if (act === "add-speaker" && c.speakers[f.elements.ent.value]) throw new Error("That speaker is already added. Edit it instead.");
           if (!groups) throw new Error("Choose at least one group");
           await this._svc("save_speaker", { entity_id: act === "edit-speaker" ? key : f.elements.ent.value, groups, site: f.elements.site.value });
         });
@@ -211,6 +214,7 @@ class NotifyRouterPanel extends HTMLElement {
         async (f) => {
           const id = act === "edit-group" ? key : f.elements.id.value.trim();
           if (!id) throw new Error("Enter an id");
+          if (act === "add-group" && c.groups[id.toLowerCase().replace(/ /g, "_")]) throw new Error("A group with that id already exists");
           await this._svc("save_group", { group_id: id, name: f.elements.name.value });
         });
     }
@@ -235,6 +239,7 @@ class NotifyRouterPanel extends HTMLElement {
         async (f) => {
           const id = act === "edit-site" ? key : f.elements.id.value.trim();
           if (!id) throw new Error("Enter an id");
+          if (act === "add-site" && c.sites[id.toLowerCase().replace(/ /g, "_")]) throw new Error("A site with that id already exists");
           await this._svc("save_site", { site_id: id, name: f.elements.name.value, zone: f.elements.zone.value, time_zone: f.elements.tz.value,
             ...(f.elements.pe.selectedOptions.length ? { presence_entities: [...f.elements.pe.selectedOptions].map((o) => o.value), presence_minutes: Number(f.elements.pm.value) || 30 } : {}) });
         });
