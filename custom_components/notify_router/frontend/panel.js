@@ -132,7 +132,7 @@ class NotifyRouterPanel extends HTMLElement {
   }
   _open(title, body, onSave, saveLabel = "Save") {
     const d = this.shadowRoot.getElementById("dlg");
-    d.innerHTML = `<form method="dialog"><h2>${esc(title)}</h2>${body}<div class="err" id="err"></div>
+    d.innerHTML = `<form method="dialog"><h2 tabindex="-1" autofocus style="outline:none">${esc(title)}</h2>${body}<div class="err" id="err"></div>
       <div class="acts"><button type="button" class="o" data-close>Cancel</button><button class="b" id="ok" type="submit">${saveLabel}</button></div></form>`;
     const f = d.querySelector("form");
     f.onsubmit = async (e) => {
@@ -140,6 +140,8 @@ class NotifyRouterPanel extends HTMLElement {
       try { await onSave(f); d.close(); } catch (x) { d.querySelector("#err").textContent = x.message || String(x); }
     };
     d.showModal();
+    // Keep focus off the first field so a dropdown does not pop open on its own.
+    d.querySelector("h2").focus({ preventScroll: true });
   }
   _svc(s, data) { return this._hass.callService("notify_router", s, data); }
 
