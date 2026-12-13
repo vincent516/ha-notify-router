@@ -45,8 +45,8 @@ class NotifyRouterPanel extends HTMLElement {
     const r = this.shadowRoot;
     r.getElementById("menu").onclick = () => this.dispatchEvent(new Event("hass-toggle-menu", { bubbles: true, composed: true }));
     r.getElementById("main").addEventListener("click", (e) => { const b = e.target.closest("[data-act]"); if (b) this._act(b.dataset.act, b.dataset.key); });
-    this._open = new Set();
-    r.getElementById("main").addEventListener("toggle", (e) => { const k = e.target.dataset?.k; if (k) e.target.open ? this._open.add(k) : this._open.delete(k); }, true);
+    this._openKeys = new Set();
+    r.getElementById("main").addEventListener("toggle", (e) => { const k = e.target.dataset?.k; if (k) e.target.open ? this._openKeys.add(k) : this._openKeys.delete(k); }, true);
     r.getElementById("dlg").addEventListener("click", (e) => { if (e.target.dataset.close !== undefined) r.getElementById("dlg").close(); });
   }
   _update() {
@@ -63,7 +63,7 @@ class NotifyRouterPanel extends HTMLElement {
     const spRows = Object.entries(c.speakers).map(([k, s]) => `<tr><td>${esc(this._hass.states[k]?.attributes.friendly_name || k)}<div class="sub" style="margin:0">${esc(k)}</div></td><td>${chips(s.groups)}</td><td>${esc(s.site ? (c.sites[s.site]?.name || s.site) : "none")}</td>
       <td><button class="t" data-act="edit-speaker" data-key="${esc(k)}">Edit</button><button class="t d" data-act="del-speaker" data-key="${esc(k)}">Remove</button></td></tr>`).join("");
     const fname = (e) => this._hass.states[e]?.attributes.friendly_name || e;
-    const det = (key, label, items) => `<details data-k="${esc(key)}" ${this._open.has(key) ? "open" : ""}><summary class="sub" style="cursor:pointer">${label}</summary>${
+    const det = (key, label, items) => `<details data-k="${esc(key)}" ${this._openKeys.has(key) ? "open" : ""}><summary class="sub" style="cursor:pointer">${label}</summary>${
       items.length ? `<ul class="mem">${items.map((i) => `<li>${i}</li>`).join("")}</ul>` : `<div class="sub">nothing configured</div>`}</details>`;
     const grMembers = (k) => {
       const ph = Object.values(c.phones).filter((p) => p.groups.includes(k)).map((p) => `${esc(p.name)} <span class="sub">phone</span>`);
