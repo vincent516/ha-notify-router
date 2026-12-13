@@ -4,7 +4,7 @@ One action to notify groups of phones and speakers, with:
 
 - **Groups** you manage at runtime (no YAML): send to `household`, `adults`, etc.
 - **Per-phone quiet hours** in the phone's own time zone (IANA zones, DST handled).
-  Normal and low priority arrive silently (iOS passive) instead of being suppressed;
+  Normal priority arrives silently (iOS passive) instead of being suppressed;
   time-sensitive and critical are never silenced.
 - **Voice announcements** on speakers (`notify.*` entities) with a shared quiet window.
 - **Sites**: a site is a named place (a zone plus a time zone), for example a second home or an office.

@@ -12,7 +12,7 @@ from .const import CONF_DRY_RUN, CONF_QUIET_ENABLED, CONF_VOICE_END, CONF_VOICE_
 
 _LOGGER = logging.getLogger(__name__)
 
-DEFAULT_QB = {"critical": "deliver", "time_sensitive": "deliver", "normal": "silent", "low": "silent"}
+DEFAULT_QB = {"critical": "deliver", "time_sensitive": "deliver", "normal": "silent"}
 
 
 def _t(v: str) -> time:

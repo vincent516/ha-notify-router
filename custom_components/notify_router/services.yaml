@@ -3,7 +3,7 @@ send:
     message: {required: true, selector: {text: {multiline: true}}}
     title: {selector: {text: {}}}
     target: {example: household, selector: {text: {}}}
-    priority: {default: normal, selector: {select: {options: [critical, time_sensitive, normal, low]}}}
+    priority: {default: normal, selector: {select: {options: [critical, time_sensitive, normal]}}}
     channel: {default: push, selector: {select: {options: [push, voice, both]}}}
     site: {description: "Site id(s) or zone entity. Only people at these sites, and speakers belonging to them, are notified. Leave empty for everyone.", selector: {object: {}}}
     if_nobody_there: {default: drop, description: "What to do when nobody is at the site", selector: {select: {options: [drop, everyone]}}}

@@ -75,7 +75,7 @@ class NotifyRouterPanel extends HTMLElement {
     main.innerHTML = `
       <div class="card"><h2>Recent activity</h2><p class="sub">Every notification sent through the router, newest first, and what happened for each recipient.</p>
         ${act.length ? `<table><tr><th>When</th><th>Notification</th><th>To</th><th>Priority</th><th>Result</th></tr>${actRows}</table><div class="row"><button class="t d" data-act="clear-activity">Clear activity</button></div>` : `<div class="empty">No notifications yet.</div>`}</div>
-      <div class="card"><h2>Phones</h2><p class="sub">Who receives push notifications, their groups and their quiet hours. During quiet hours normal and low alerts arrive silently; time-sensitive and critical are never silenced.</p>
+      <div class="card"><h2>Phones</h2><p class="sub">Who receives push notifications, their groups and their quiet hours. During quiet hours normal alerts arrive silently; time-sensitive and critical are never silenced.</p>
         ${tbl(["Phone", "Groups", "Quiet hours", "Time zone", "Person", ""], phoneRows, "Add phone", "add-phone")}</div>
       <div class="card"><h2>Groups</h2><p class="sub">Automations send to a group by its id.</p>${tbl(["Name", "Id", "Members", ""], grRows, "Add group", "add-group")}</div>
       <div class="card"><h2>Speakers</h2><p class="sub">Voice announcements. A speaker follows its site's time zone and only announces a site alert when someone is at that site.</p>
@@ -89,7 +89,7 @@ class NotifyRouterPanel extends HTMLElement {
         <div class="row"><button class="b" data-act="save-options">Save options</button></div></div>
       <div class="card"><h2>Send a test</h2><p class="sub">Uses the real routing rules, including your dry run setting.</p>
         <div class="row"><select id="t-g" style="max-width:200px">${Object.entries(c.groups).map(([k, g]) => `<option value="${esc(k)}">${esc(g.name)}</option>`).join("")}</select>
-        <select id="t-p" style="max-width:180px"><option value="normal">normal</option><option value="low">low</option><option value="time_sensitive">time sensitive</option><option value="critical">critical</option></select>
+        <select id="t-p" style="max-width:180px"><option value="normal">normal</option><option value="time_sensitive">time sensitive</option><option value="critical">critical</option></select>
         <select id="t-c" style="max-width:120px"><option>push</option><option>voice</option><option>both</option></select>
         <select id="t-s" style="max-width:200px"><option value="">every site</option>${Object.entries(c.sites).map(([k, s]) => `<option value="${esc(k)}">${esc(s.name)} only</option>`).join("")}</select>
         <button class="b" data-act="send-test">Send</button></div>${this._test ? `<pre>${esc(this._test)}</pre>` : ""}</div>`;

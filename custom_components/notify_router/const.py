@@ -15,6 +15,6 @@ DEFAULTS = {
     CONF_DRY_RUN: False,
 }
 
-PRIORITIES = ["critical", "time_sensitive", "normal", "low"]
+PRIORITIES = ["critical", "time_sensitive", "normal"]
 CHANNELS = ["push", "voice", "both"]
 QUIET_BEHAVIORS = ["deliver", "silent", "drop"]
