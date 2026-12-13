@@ -1,0 +1,98 @@
+"""Unit tests for the pure routing logic (no Home Assistant install needed)."""
+import asyncio
+import importlib.util
+import sys
+import types
+from datetime import time
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+# Stub the few Home Assistant modules router.py imports.
+ha = types.ModuleType("homeassistant"); core = types.ModuleType("homeassistant.core")
+util = types.ModuleType("homeassistant.util"); dt = types.ModuleType("homeassistant.util.dt")
+core.HomeAssistant = object
+dt.DEFAULT_TIME_ZONE = ZoneInfo("UTC")
+from datetime import datetime, timezone
+dt.utcnow = lambda: datetime(2026, 12, 13, 13, 0, tzinfo=timezone.utc)  # 07:00 Chicago, 08:00 New York
+util.dt = dt
+for n, m in {"homeassistant": ha, "homeassistant.core": core, "homeassistant.util": util,
+             "homeassistant.util.dt": dt}.items():
+    sys.modules[n] = m
+
+root = Path(__file__).parent.parent / "custom_components" / "notify_router"
+pkg = types.ModuleType("nr"); pkg.__path__ = [str(root)]; sys.modules["nr"] = pkg
+for name in ("const", "router"):
+    spec = importlib.util.spec_from_file_location(f"nr.{name}", root / f"{name}.py")
+    mod = importlib.util.module_from_spec(spec); sys.modules[f"nr.{name}"] = mod
+    spec.loader.exec_module(mod)
+router = sys.modules["nr.router"]
+
+
+class State:
+    def __init__(self, persons): self.attributes = {"persons": persons}
+
+
+class Services:
+    def __init__(self): self.calls = []
+    async def async_call(self, *a, **k): self.calls.append((a, k))
+
+
+class Hass:
+    def __init__(self, zones): self._z = zones; self.services = Services()
+    class _S:  # noqa
+        pass
+    @property
+    def states(self):
+        z = self._z
+        return types.SimpleNamespace(get=lambda e: State(z[e]) if e in z else None)
+
+
+STORE = {
+    "groups": {},
+    "sites": {"a": {"zone": "zone.a", "tz": "America/New_York"},
+              "b": {"zone": "zone.b", "tz": "America/Chicago"}},
+    "phones": {"p1": {"notify_service": "p1", "groups": ["g"], "start": "22:00:00", "end": "08:00:00",
+                      "tz": "America/Chicago", "person": "person.x"}},
+    "speakers": {"notify.sa": {"groups": ["g"], "site": "a"}, "notify.sb": {"groups": ["g"], "site": "b"}},
+}
+
+
+def run(hass, **call):
+    call.setdefault("message", "m"); call.setdefault("target", "g")
+    return asyncio.run(router.async_route(hass, STORE, {"dry_run": True}, call))
+
+
+def test_in_window_wraps_midnight():
+    assert router.in_window(time(23), time(22), time(8))
+    assert router.in_window(time(7), time(22), time(8))
+    assert not router.in_window(time(12), time(22), time(8))
+    assert not router.in_window(time(12), time(0), time(0))
+
+
+def test_quiet_phone_is_silent_in_its_own_zone():
+    out = run(Hass({"zone.a": [], "zone.b": ["person.x"]}), channel="push")
+    assert out == ["p1: silent"]  # 07:00 Chicago is inside 22-08
+
+
+def test_critical_not_silenced():
+    out = run(Hass({}), channel="push", priority="critical")
+    assert out == ["p1: deliver"]
+
+
+def test_site_filters_phone_and_speakers_and_uses_site_tz():
+    h = Hass({"zone.a": [], "zone.b": ["person.x"]})
+    out = run(h, channel="both", site=["b"])
+    assert "p1: silent" in out and "notify.sa: other site" in out
+    assert "notify.sb: dropped (quiet)" in out  # 07:00 Chicago is quiet
+
+
+def test_empty_site_drops_unless_everyone():
+    h = Hass({"zone.a": [], "zone.b": ["person.x"]})
+    out = run(h, channel="both", site=["a"])
+    assert "p1: away" in out and "notify.sa: nobody at site" in out
+    out = run(h, channel="both", site=["a"], if_nobody_there="everyone")
+    assert "notify.sa: deliver" in out  # New York is 08:00, past quiet end
+
+
+def test_unknown_group_logs():
+    assert run(Hass({}), target="nope") == ["no recipients in group 'nope'"]
