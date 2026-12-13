@@ -1,6 +1,8 @@
 """Status sensor so dashboards can show the current configuration."""
 from __future__ import annotations
 
+from copy import deepcopy
+
 from homeassistant.components.sensor import SensorEntity
 from homeassistant.core import callback
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
@@ -38,11 +40,14 @@ class RouterSensor(SensorEntity):
 
     @property
     def extra_state_attributes(self):
-        return {
+        # Copies, not the live dicts: the store is mutated in place, and Home
+        # Assistant skips a state update when the new attributes compare equal
+        # to the old ones (which would then be the same, already-mutated dict).
+        return deepcopy({
             "groups": self._data["groups"],
             "phones": self._data["phones"],
             "speakers": self._data["speakers"],
             "sites": self._data["sites"],
             "activity": list(reversed(self._data.get("activity", [])))[:50],
             "options": {**DEFAULTS, **self._entry.options},
-        }
+        })
