@@ -96,11 +96,30 @@ def sensor_presence(hass: HomeAssistant, site: dict, now: datetime | None = None
     return False
 
 
+def device_presence(hass: HomeAssistant, site: dict) -> bool:
+    """True if a device tracker (mobile app, iCloud3, ...) is in the site's zone."""
+    trackers = site.get("presence_devices") or []
+    if not trackers:
+        return False
+    zone = site["zone"]
+    names = {zone.split(".", 1)[-1].lower()}
+    zst = hass.states.get(zone)
+    if zst is not None and zst.attributes.get("friendly_name"):
+        names.add(str(zst.attributes["friendly_name"]).lower())
+    for ent in trackers:
+        st = hass.states.get(ent)
+        if st is None:
+            continue
+        if str(st.state).lower() in names or str(st.attributes.get("zone", "")).lower() in names:
+            return True
+    return False
+
+
 def site_occupied(hass: HomeAssistant, site: dict) -> bool:
     persons = _zone_persons(hass, site["zone"])
     if persons is None:
         return True
-    return bool(persons) or sensor_presence(hass, site)
+    return bool(persons) or device_presence(hass, site) or sensor_presence(hass, site)
 
 
 async def async_route(hass: HomeAssistant, store: dict, opts: dict, call: dict) -> list[str]:

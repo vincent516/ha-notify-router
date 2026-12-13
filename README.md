@@ -46,3 +46,6 @@ Voice announcements can be paused per site from the settings page (Sites → Sus
 ## Extra presence sensors
 
 A site normally counts as occupied when a tracked person is in its zone. Add motion, occupancy or door `binary_sensor`s to a site (Sites → Edit) and it also counts as occupied while any of them is on, or changed within the last N minutes (default 30). This covers guests without a tracked phone. It affects speakers only; phones still follow their person.
+
+
+Sites can also count mobile devices as presence: add `device_tracker` entities (mobile app or iCloud3) under Sites → Edit → Mobile devices that count as presence. The site is occupied while any of them is in the site's zone. Device and entity pickers on the settings page filter as you type.

@@ -22,7 +22,7 @@ from .router import async_route, record_activity
 SIGNAL = "notify_router_updated"
 PLATFORMS = ["sensor"]
 PANEL_URL = "notify-router"
-VERSION = "0.5.12"
+VERSION = "0.6.0"
 
 
 @websocket_api.websocket_command({
@@ -122,6 +122,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             data["sites"][sid]["presence_entities"] = list(call.data["presence_entities"])
             if call.data.get("presence_minutes"):
                 data["sites"][sid]["presence_minutes"] = int(call.data["presence_minutes"])
+        if call.data.get("presence_devices"):
+            data["sites"][sid]["presence_devices"] = list(call.data["presence_devices"])
         if old.get("voice_suspended_until"):
             data["sites"][sid]["voice_suspended_until"] = old["voice_suspended_until"]
         await save()

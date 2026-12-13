@@ -10,7 +10,7 @@ const CSS = `
 h2{margin:0 0 4px;font-size:18px;font-weight:500}.sub{color:var(--secondary-text-color);font-size:13px;margin:0 0 12px}
 table{width:100%;border-collapse:collapse}th{text-align:left;color:var(--secondary-text-color);font-weight:500;font-size:12px;padding:6px 8px}
 td{padding:8px;border-top:1px solid var(--divider-color);font-size:14px;vertical-align:middle}
-.chip{display:inline-block;background:var(--secondary-background-color);border-radius:10px;padding:1px 8px;margin:1px 3px 1px 0;font-size:12px}
+.pk .pki{width:100%;box-sizing:border-box}.pkc{margin-bottom:4px}.pkc .chip{font-size:13px;padding:3px 4px 3px 10px}.x{border:0;background:none;color:var(--secondary-text-color);cursor:pointer;font-size:16px;line-height:1;padding:0 6px}.chip{display:inline-block;background:var(--secondary-background-color);border-radius:10px;padding:1px 8px;margin:1px 3px 1px 0;font-size:12px}
 button.b{background:var(--primary-color,#03a9f4);color:var(--text-primary-color,#fff);border:0;border-radius:8px;padding:8px 14px;cursor:pointer;font-size:14px}
 button.t{background:none;color:var(--primary-color,#03a9f4);border:0;cursor:pointer;font-size:13px;padding:4px 6px}
 button.t.d{color:var(--error-color,#db4437)}button.o{background:none;border:1px solid var(--divider-color);color:var(--primary-text-color);border-radius:8px;padding:8px 14px;cursor:pointer}
@@ -45,7 +45,18 @@ class NotifyRouterPanel extends HTMLElement {
     const r = this.shadowRoot;
     r.getElementById("menu").onclick = () => this.dispatchEvent(new Event("hass-toggle-menu", { bubbles: true, composed: true }));
     r.getElementById("main").addEventListener("click", (e) => { const b = e.target.closest("[data-act]"); if (b) this._act(b.dataset.act, b.dataset.key); });
-    this._openKeys = new Set();
+    this._openKeys = new Set(); this._pk = {};
+    const dl = r.getElementById("dlg");
+    dl.addEventListener("input", (e) => {
+      const t = e.target; if (!t.classList || !t.classList.contains("pki")) return;
+      const box = t.closest(".pk"), pk = this._pk[box.dataset.pk], id = pk && pk.map.get(t.value);
+      if (id && pk.multi) {
+        if (![...box.querySelectorAll(".chip")].some((c) => c.dataset.id === id))
+          box.querySelector(".pkc").insertAdjacentHTML("beforeend", this._chip(id, pk.label.get(id)));
+        t.value = "";
+      }
+    });
+    dl.addEventListener("click", (e) => { const x = e.target.closest("[data-rm]"); if (x) x.closest(".chip").remove(); });
     r.getElementById("main").addEventListener("toggle", (e) => { const k = e.target.dataset?.k; if (k) e.target.open ? this._openKeys.add(k) : this._openKeys.delete(k); }, true);
     r.getElementById("dlg").addEventListener("click", (e) => { if (e.target.dataset.close !== undefined) r.getElementById("dlg").close(); });
   }
@@ -73,7 +84,8 @@ class NotifyRouterPanel extends HTMLElement {
     const siMembers = (k, s) => {
       const sp = Object.entries(c.speakers).filter(([, x]) => x.site === k).map(([e]) => `${esc(fname(e))} <span class="sub">speaker</span>`);
       const pe = (s.presence_entities || []).map((e) => `${esc(fname(e))} <span class="sub">presence sensor</span>`);
-      return det("s:" + k, `${sp.length} speakers, ${pe.length} presence sensors`, [...sp, ...pe]);
+      const pd = (s.presence_devices || []).map((e) => `${esc(fname(e))} <span class="sub">mobile device</span>`);
+      return det("s:" + k, `${sp.length} speakers, ${pe.length} presence sensors, ${pd.length} mobile devices`, [...sp, ...pe, ...pd]);
     };
     const grRows = Object.entries(c.groups).map(([k, g]) => `<tr><td>${esc(g.name)}</td><td><code>${esc(k)}</code></td><td>${grMembers(k)}</td>
       <td><button class="t" data-act="edit-group" data-key="${esc(k)}">Rename</button><button class="t d" data-act="del-group" data-key="${esc(k)}">Remove</button></td></tr>`).join("");
@@ -119,6 +131,25 @@ class NotifyRouterPanel extends HTMLElement {
         <button class="b" data-act="send-test">Send</button></div>${this._test ? `<pre>${esc(this._test)}</pre>` : ""}</div>`;
   }
 
+  _chip(id, label) { return `<span class="chip" data-id="${esc(id)}">${esc(label)}<button type="button" class="x" data-rm aria-label="Remove">&times;</button></span>`; }
+  // Type-ahead picker: a text field with a native suggestion list that filters as you type.
+  // opts: [{id, label}]. multi=true shows chosen items as removable chips.
+  _picker(name, opts, sel, multi, disabled = false) {
+    const text = (o) => (o.label && o.label !== o.id ? `${o.label} (${o.id})` : o.id);
+    const pk = { multi, map: new Map(opts.map((o) => [text(o), o.id])), label: new Map(opts.map((o) => [o.id, o.label || o.id])), text: new Map(opts.map((o) => [o.id, text(o)])) };
+    this._pk[name] = pk;
+    const chosen = (sel || []).filter(Boolean);
+    return `<div class="pk" data-pk="${esc(name)}">${multi ? `<div class="pkc">${chosen.map((id) => this._chip(id, pk.label.get(id) || id)).join("")}</div>` : ""}
+      <input class="pki" list="dl-${esc(name)}" placeholder="Start typing to search" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"
+        value="${multi ? "" : esc(pk.text.get(chosen[0]) || chosen[0] || "")}" ${disabled ? "disabled" : ""}>
+      <datalist id="dl-${esc(name)}">${opts.map((o) => `<option value="${esc(text(o))}"></option>`).join("")}</datalist></div>`;
+  }
+  _pickerValue(f, name) {
+    const box = f.querySelector(`.pk[data-pk="${name}"]`), pk = this._pk[name];
+    if (pk.multi) return [...box.querySelectorAll(".chip")].map((c) => c.dataset.id);
+    const v = box.querySelector(".pki").value.trim();
+    return pk.map.get(v) || (pk.label.has(v) ? v : "");
+  }
   _groupBoxes(sel) {
     const gs = Object.entries(this._c.groups);
     return `<label>Groups</label>${gs.map(([k, g]) => `<label class="chk"><input type="checkbox" name="g" value="${esc(k)}" ${sel.includes(k) ? "checked" : ""}>${esc(g.name)}</label>`).join("") || `<p class="sub">No groups yet. Add one in the Groups section first.</p>`}`;
@@ -176,7 +207,7 @@ class NotifyRouterPanel extends HTMLElement {
       const svcs = Object.keys(h.services.notify || {}).filter((s) => s.startsWith("mobile_app_") && (act === "edit-phone" || !(s in c.phones))).sort();
       const persons = Object.keys(h.states).filter((e) => e.startsWith("person."));
       return this._open(act === "add-phone" ? "Add mobile device" : "Edit mobile device", `
-        <label>Mobile device</label><select name="svc" ${act === "edit-phone" ? "disabled" : ""}>${svcs.map((s) => `<option ${s === p.notify_service ? "selected" : ""}>${esc(s)}</option>`).join("")}</select>
+        <label>Mobile device</label>${this._picker("svc", svcs.map((s) => ({ id: s, label: s })), act === "edit-phone" ? [key] : [], false, act === "edit-phone")}
         <label>Name</label><input name="name" value="${esc(p.name)}" placeholder="shown in lists">
         ${this._groupBoxes(p.groups)}
         <div class="row"><div><label>Quiet from</label><input type="time" name="start" value="${esc(p.start.slice(0, 5))}"></div><div><label>Quiet until</label><input type="time" name="end" value="${esc(p.end.slice(0, 5))}"></div></div>
@@ -184,8 +215,8 @@ class NotifyRouterPanel extends HTMLElement {
         <label>Time zone</label>${this._tzSelect("tz", p.tz, "Home Assistant's time zone")}
         <label>Person (for site filtering)</label><select name="person"><option value="">none</option>${persons.map((e) => `<option value="${esc(e)}" ${e === p.person ? "selected" : ""}>${esc(h.states[e].attributes.friendly_name || e)}</option>`).join("")}</select>`,
         async (f) => {
-          const svc = act === "edit-phone" ? key : f.elements.svc.value;
-          if (!svc) throw new Error(act === "add-phone" && !svcs.length ? "Every mobile device is already added" : "Pick a mobile device");
+          const svc = act === "edit-phone" ? key : this._pickerValue(f, "svc");
+          if (!svc) throw new Error(act === "add-phone" && !svcs.length ? "Every mobile device is already added" : "Pick a mobile device from the list");
           if (act === "add-phone" && c.phones[svc]) throw new Error("That mobile device is already added. Edit it instead.");
           const groups = this._groupsValue(f);
           if (!groups) throw new Error("Choose at least one group");
@@ -197,15 +228,16 @@ class NotifyRouterPanel extends HTMLElement {
       const s = act === "edit-speaker" ? c.speakers[key] : { groups: [], site: "" };
       const ents = Object.keys(h.states).filter((e) => e.startsWith("notify.") && (act === "edit-speaker" || !(e in c.speakers))).sort();
       return this._open(act === "add-speaker" ? "Add speaker" : "Edit speaker", `
-        <label>Speaker (notify entity)</label><select name="ent" ${act === "edit-speaker" ? "disabled" : ""}>${ents.map((e) => `<option value="${esc(e)}" ${e === key ? "selected" : ""}>${esc(h.states[e].attributes.friendly_name || e)}</option>`).join("")}</select>
+        <label>Speaker (notify entity)</label>${this._picker("ent", ents.map((e) => ({ id: e, label: h.states[e].attributes.friendly_name || e })), act === "edit-speaker" ? [key] : [], false, act === "edit-speaker")}
         ${this._groupBoxes(s.groups)}
         <label>Site</label><select name="site"><option value="">none</option>${Object.entries(c.sites).map(([k, x]) => `<option value="${esc(k)}" ${k === s.site ? "selected" : ""}>${esc(x.name)}</option>`).join("")}</select>`,
         async (f) => {
           const groups = this._groupsValue(f);
-          if (act === "add-speaker" && !f.elements.ent.value) throw new Error("Every speaker is already added");
-          if (act === "add-speaker" && c.speakers[f.elements.ent.value]) throw new Error("That speaker is already added. Edit it instead.");
+          const ent = act === "edit-speaker" ? key : this._pickerValue(f, "ent");
+          if (!ent) throw new Error(ents.length ? "Pick a speaker from the list" : "Every speaker is already added");
+          if (act === "add-speaker" && c.speakers[ent]) throw new Error("That speaker is already added. Edit it instead.");
           if (!groups) throw new Error("Choose at least one group");
-          await this._svc("save_speaker", { entity_id: act === "edit-speaker" ? key : f.elements.ent.value, groups, site: f.elements.site.value });
+          await this._svc("save_speaker", { entity_id: ent, groups, site: f.elements.site.value });
         });
     }
     if (act === "add-group" || act === "edit-group") {
@@ -235,15 +267,20 @@ class NotifyRouterPanel extends HTMLElement {
         <label>Zone</label><select name="zone">${zones.map((e) => `<option value="${esc(e)}" ${e === s.zone ? "selected" : ""}>${esc(h.states[e].attributes.friendly_name || e)}</option>`).join("")}</select>
         <label>Time zone</label>${this._tzSelect("tz", s.tz, "Home Assistant's time zone")}
         <label>Extra presence sensors (optional)</label>
-        <select name="pe" multiple size="6">${Object.keys(h.states).filter((e) => e.startsWith("binary_sensor.")).sort().map((e) => `<option value="${esc(e)}" ${(s.presence_entities || []).includes(e) ? "selected" : ""}>${esc(h.states[e].attributes.friendly_name || e)}</option>`).join("")}</select>
-        <p class="sub">Motion, occupancy or door sensors that also count the site as occupied, for guests without a tracked mobile device. Hold Ctrl/Cmd to pick several.</p>
+        ${this._picker("pe", Object.keys(h.states).filter((e) => e.startsWith("binary_sensor.")).sort().map((e) => ({ id: e, label: h.states[e].attributes.friendly_name || e })), s.presence_entities, true)}
+        <p class="sub">Motion, occupancy or door sensors that also count the site as occupied, for guests without a tracked mobile device.</p>
+        <label>Mobile devices that count as presence (optional)</label>
+        ${this._picker("pd", Object.keys(h.states).filter((e) => e.startsWith("device_tracker.")).sort().map((e) => ({ id: e, label: h.states[e].attributes.friendly_name || e })), s.presence_devices, true)}
+        <p class="sub">Phones, tablets and iCloud3 devices. The site counts as occupied while any of them is in this site's zone.</p>
         <label>Still occupied for (minutes after last activity)</label><input type="number" name="pm" min="1" value="${esc(String(s.presence_minutes || 30))}">`,
         async (f) => {
           const id = act === "edit-site" ? key : f.elements.id.value.trim();
           if (!id) throw new Error("Enter an id");
           if (act === "add-site" && c.sites[id.toLowerCase().replace(/ /g, "_")]) throw new Error("A site with that id already exists");
+          const pe = this._pickerValue(f, "pe"), pd = this._pickerValue(f, "pd");
           await this._svc("save_site", { site_id: id, name: f.elements.name.value, zone: f.elements.zone.value, time_zone: f.elements.tz.value,
-            ...(f.elements.pe.selectedOptions.length ? { presence_entities: [...f.elements.pe.selectedOptions].map((o) => o.value), presence_minutes: Number(f.elements.pm.value) || 30 } : {}) });
+            ...(pe.length ? { presence_entities: pe, presence_minutes: Number(f.elements.pm.value) || 30 } : {}),
+            ...(pd.length ? { presence_devices: pd } : {}) });
         });
     }
   }

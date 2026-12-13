@@ -148,3 +148,20 @@ def test_presence_sensors_count_as_occupied():
     assert not router.site_occupied(hass("off", 90), site)   # idle too long
     assert not router.site_occupied(hass("unavailable", 1), site)
     assert not router.site_occupied(hass("on"), {"zone": "zone.a"})  # no sensors configured
+
+
+def test_device_trackers_count_as_presence():
+    class St:
+        def __init__(self, state, attrs=None): self.state = state; self.attributes = attrs or {}
+    states = {"zone.cabin": St("0", {"friendly_name": "Cabin Place"}),
+              "device_tracker.ic_in": St("Cabin Place"), "device_tracker.ic_attr": St("not_home", {"zone": "cabin"}),
+              "device_tracker.away": St("not_home"), "zone.home": St("0", {"friendly_name": "Home"}),
+              "device_tracker.h": St("home")}
+    h = types.SimpleNamespace(states=types.SimpleNamespace(get=lambda e: states.get(e)))
+    site = lambda z, *t: {"zone": z, "presence_devices": list(t)}
+    assert router.device_presence(h, site("zone.cabin", "device_tracker.ic_in"))
+    assert router.device_presence(h, site("zone.cabin", "device_tracker.ic_attr"))
+    assert not router.device_presence(h, site("zone.cabin", "device_tracker.away"))
+    assert router.device_presence(h, site("zone.home", "device_tracker.h"))
+    assert not router.device_presence(h, site("zone.cabin"))
+    assert not router.device_presence(h, site("zone.cabin", "device_tracker.missing"))
