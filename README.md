@@ -37,3 +37,8 @@ v0.5: activity log, settings page, sites, backend and services. Early release; p
 ## Settings page
 The integration adds a **Notification Router** entry to the sidebar (admins only) with a recent-activity log, forms for phones and
 their quiet hours, groups, speakers, sites, global options and a test sender. No YAML or scripts needed.
+
+
+## Suspending voice
+
+Voice announcements can be paused per site from the settings page (Sites → Suspend voice) or with `notify_router.suspend_voice` (`site_id`, optional `minutes`; omit for until resumed) and `notify_router.resume_voice`. Critical alerts are still spoken.

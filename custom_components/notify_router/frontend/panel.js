@@ -62,8 +62,16 @@ class NotifyRouterPanel extends HTMLElement {
       <td><button class="t" data-act="edit-speaker" data-key="${esc(k)}">Edit</button><button class="t d" data-act="del-speaker" data-key="${esc(k)}">Remove</button></td></tr>`).join("");
     const grRows = Object.entries(c.groups).map(([k, g]) => `<tr><td>${esc(g.name)}</td><td><code>${esc(k)}</code></td><td>${Object.values(c.phones).filter((p) => p.groups.includes(k)).length} phones, ${Object.values(c.speakers).filter((p) => p.groups.includes(k)).length} speakers</td>
       <td><button class="t" data-act="edit-group" data-key="${esc(k)}">Rename</button><button class="t d" data-act="del-group" data-key="${esc(k)}">Remove</button></td></tr>`).join("");
-    const siRows = Object.entries(c.sites).map(([k, s]) => `<tr><td>${esc(s.name)}</td><td><code>${esc(k)}</code></td><td>${esc(s.zone)}</td><td>${esc(s.tz || "HA zone")}</td>
-      <td><button class="t" data-act="edit-site" data-key="${esc(k)}">Edit</button><button class="t d" data-act="del-site" data-key="${esc(k)}">Remove</button></td></tr>`).join("");
+    const voiceState = (s) => {
+      const u = s.voice_suspended_until;
+      if (!u) return null;
+      if (u === "indefinite") return "Suspended until resumed";
+      const d = new Date(u);
+      return d > new Date() ? "Suspended until " + d.toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" }) : null;
+    };
+    const siRows = Object.entries(c.sites).map(([k, s]) => { const vs = voiceState(s); return `<tr><td>${esc(s.name)}</td><td><code>${esc(k)}</code></td><td>${esc(s.zone)}</td><td>${esc(s.tz || "HA zone")}</td>
+      <td>${vs ? `<b>${esc(vs)}</b>` : "On"}</td>
+      <td>${vs ? `<button class="t" data-act="resume-voice" data-key="${esc(k)}">Resume voice</button>` : `<button class="t" data-act="suspend-voice" data-key="${esc(k)}">Suspend voice</button>`}<button class="t" data-act="edit-site" data-key="${esc(k)}">Edit</button><button class="t d" data-act="del-site" data-key="${esc(k)}">Remove</button></td></tr>`; }).join("");
     const o = c.options;
     const act = c.activity || [];
     const summ = (d) => { const n = {}; d.forEach((x) => { const k = (x.split(": ").pop() || "").replace(/\s*\(.*\)/, ""); n[k] = (n[k] || 0) + 1; }); return Object.entries(n).map(([k, v]) => `<span class="chip">${v} ${esc(k)}</span>`).join(""); };
@@ -80,7 +88,7 @@ class NotifyRouterPanel extends HTMLElement {
       <div class="card"><h2>Groups</h2><p class="sub">Automations send to a group by its id.</p>${tbl(["Name", "Id", "Members", ""], grRows, "Add group", "add-group")}</div>
       <div class="card"><h2>Speakers</h2><p class="sub">Voice announcements. A speaker follows its site's time zone and only announces a site alert when someone is at that site.</p>
         ${tbl(["Speaker", "Groups", "Site", ""], spRows, "Add speaker", "add-speaker")}</div>
-      <div class="card"><h2>Sites</h2><p class="sub">A site is a place: a zone plus a time zone.</p>${tbl(["Name", "Id", "Zone", "Time zone", ""], siRows, "Add site", "add-site")}</div>
+      <div class="card"><h2>Sites</h2><p class="sub">A site is a place: a zone plus a time zone. Voice can be suspended per site; critical alerts are still spoken.</p>${tbl(["Name", "Id", "Zone", "Time zone", "Voice", ""], siRows, "Add site", "add-site")}</div>
       <div class="card"><h2>Global options</h2><p class="sub">Apply to every notification.</p>
         <div class="row"><label class="chk"><input type="checkbox" id="o-q" ${o.quiet_enabled ? "checked" : ""}> Quiet hours enabled</label>
         <label class="chk"><input type="checkbox" id="o-d" ${o.dry_run ? "checked" : ""}> Dry run (log decisions, send nothing)</label></div>
@@ -190,6 +198,12 @@ class NotifyRouterPanel extends HTMLElement {
           if (!id) throw new Error("Enter an id");
           await this._svc("save_group", { group_id: id, name: f.elements.name.value });
         });
+    }
+    if (act === "resume-voice") return this._svc("resume_voice", { site_id: key });
+    if (act === "suspend-voice") {
+      return this._open("Suspend voice", `<p>Stop voice announcements at <b>${esc(c.sites[key].name)}</b>. Critical alerts are still spoken.</p>
+        <label>For</label><select name="dur"><option value="60">1 hour</option><option value="240">4 hours</option><option value="480">8 hours</option><option value="1440">24 hours</option><option value="4320">3 days</option><option value="0">Until I resume</option></select>`,
+        async (f) => { const m = Number(f.elements.dur.value); await this._svc("suspend_voice", m ? { site_id: key, minutes: m } : { site_id: key }); }, "Suspend");
     }
     if (act === "add-site" || act === "edit-site") {
       const s = act === "edit-site" ? c.sites[key] : { name: "", zone: "", tz: "" };

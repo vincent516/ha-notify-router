@@ -1,6 +1,7 @@
 """Notification Router: groups, quiet hours and presence-aware delivery."""
 from __future__ import annotations
 
+from datetime import timedelta
 from pathlib import Path
 
 import voluptuous as vol
@@ -8,6 +9,7 @@ from homeassistant.components import frontend, panel_custom, websocket_api
 from homeassistant.components.http import StaticPathConfig
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, ServiceCall, SupportsResponse, callback
+from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.storage import Store
@@ -20,7 +22,7 @@ from .router import async_route, record_activity
 SIGNAL = "notify_router_updated"
 PLATFORMS = ["sensor"]
 PANEL_URL = "notify-router"
-VERSION = "0.5.2"
+VERSION = "0.5.3"
 
 
 @websocket_api.websocket_command({
@@ -105,8 +107,25 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
     async def save_site(call: ServiceCall):
         sid = _ids(call.data["site_id"])[0]
+        old = data["sites"].get(sid, {})
         data["sites"][sid] = {"name": call.data.get("name") or sid.replace("_", " ").title(),
                               "zone": call.data["zone"], "tz": call.data.get("time_zone") or None}
+        if old.get("voice_suspended_until"):
+            data["sites"][sid]["voice_suspended_until"] = old["voice_suspended_until"]
+        await save()
+
+    async def suspend_voice(call: ServiceCall):
+        sid = _ids(call.data["site_id"])[0]
+        if sid not in data["sites"]:
+            raise ServiceValidationError(f"Unknown site '{sid}'")
+        minutes = call.data.get("minutes")
+        data["sites"][sid]["voice_suspended_until"] = (
+            (dt_util.utcnow() + timedelta(minutes=minutes)).isoformat() if minutes else "indefinite")
+        await save()
+
+    async def resume_voice(call: ServiceCall):
+        sid = _ids(call.data["site_id"])[0]
+        data["sites"].get(sid, {}).pop("voice_suspended_until", None)
         await save()
 
     async def remove_site(call: ServiceCall):
@@ -151,6 +170,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     reg(DOMAIN, "remove_speaker", remove_speaker)
     reg(DOMAIN, "save_site", save_site)
     reg(DOMAIN, "remove_site", remove_site)
+    reg(DOMAIN, "suspend_voice", suspend_voice)
+    reg(DOMAIN, "resume_voice", resume_voice)
     reg(DOMAIN, "save_group", save_group)
     reg(DOMAIN, "remove_group", remove_group)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
@@ -161,7 +182,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     frontend.async_remove_panel(hass, PANEL_URL)
     await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     for s in ("send", "save_phone", "remove_phone", "save_speaker", "remove_speaker",
-              "save_group", "remove_group", "save_site", "remove_site", "clear_activity"):
+              "save_group", "remove_group", "save_site", "remove_site", "suspend_voice", "resume_voice", "clear_activity"):
         hass.services.async_remove(DOMAIN, s)
     hass.data[DOMAIN].pop(entry.entry_id, None)
     return True

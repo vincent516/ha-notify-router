@@ -114,3 +114,19 @@ def test_voice_never_crosses_locations():
     assert "notify.sa: deliver" in out and "notify.sb: nobody at site" in out
     out = run(h, channel="voice", priority="critical", site=["b"])
     assert "notify.sa: other site" in out and "notify.sb: nobody at site" in out
+
+
+def test_voice_suspension():
+    from datetime import datetime, timedelta, timezone
+    now = router.dt_util.utcnow()
+    assert not router.voice_suspended({})
+    assert router.voice_suspended({"voice_suspended_until": "indefinite"})
+    assert router.voice_suspended({"voice_suspended_until": (now + timedelta(hours=1)).isoformat()})
+    assert not router.voice_suspended({"voice_suspended_until": (now - timedelta(hours=1)).isoformat()})
+    h = Hass({"zone.a": ["person.x"], "zone.b": ["person.x"]})
+    store = {**STORE, "sites": {**STORE["sites"], "a": {**STORE["sites"]["a"], "voice_suspended_until": "indefinite"}}}
+    def go(**c):
+        c.setdefault("message", "m"); c.setdefault("target", "g")
+        return asyncio.run(router.async_route(h, store, {"dry_run": True}, c))
+    assert "notify.sa: voice suspended" in go(channel="voice")
+    assert "notify.sa: deliver" in go(channel="voice", priority="critical")

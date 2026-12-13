@@ -63,6 +63,20 @@ def person_near(hass: HomeAssistant, person: str | None, sites: list[dict]) -> b
     return any(person in p for p in known)
 
 
+def voice_suspended(site: dict | None, now: datetime | None = None) -> bool:
+    """True while a site's voice announcements are suspended."""
+    until = (site or {}).get("voice_suspended_until")
+    if not until:
+        return False
+    if until == "indefinite":
+        return True
+    try:
+        end = datetime.fromisoformat(until)
+    except ValueError:
+        return False
+    return (now or dt_util.utcnow()) < end
+
+
 def site_occupied(hass: HomeAssistant, site: dict) -> bool:
     persons = _zone_persons(hass, site["zone"])
     return True if persons is None else bool(persons)
@@ -124,6 +138,9 @@ async def async_route(hass: HomeAssistant, store: dict, opts: dict, call: dict) 
                 if not site or sp["site"] not in {s["id"] for s in sites}:
                     log.append(f"{ent}: other site")
                     continue
+            if site and prio != "critical" and voice_suspended(site):
+                log.append(f"{ent}: voice suspended")
+                continue
             # Voice never crosses locations: a speaker only speaks when
             # someone is at its own site (unless the alert asks for
             # if_nobody_there=everyone).

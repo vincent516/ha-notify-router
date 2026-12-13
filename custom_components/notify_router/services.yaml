@@ -33,6 +33,13 @@ save_site:
     name: {selector: {text: {}}}
     zone: {required: true, selector: {entity: {domain: zone}}}
     time_zone: {description: "IANA zone, e.g. America/Denver; blank = Home Assistant zone", selector: {text: {}}}
+suspend_voice:
+  fields:
+    site_id: {required: true, example: cabin, selector: {text: {}}}
+    minutes: {description: "How long to suspend; leave empty to suspend until resume_voice is called", selector: {number: {min: 1, max: 10080, unit_of_measurement: min, mode: box}}}
+resume_voice:
+  fields:
+    site_id: {required: true, selector: {text: {}}}
 remove_site:
   fields:
     site_id: {required: true, selector: {text: {}}}
