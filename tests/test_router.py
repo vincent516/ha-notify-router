@@ -29,7 +29,8 @@ router = sys.modules["nr.router"]
 
 
 class State:
-    def __init__(self, persons): self.attributes = {"persons": persons}
+    def __init__(self, persons, state="", last_changed=None):
+        self.attributes = {"persons": persons}; self.state = state; self.last_changed = last_changed
 
 
 class Services:
@@ -130,3 +131,20 @@ def test_voice_suspension():
         return asyncio.run(router.async_route(h, store, {"dry_run": True}, c))
     assert "notify.sa: voice suspended" in go(channel="voice")
     assert "notify.sa: deliver" in go(channel="voice", priority="critical")
+
+
+def test_presence_sensors_count_as_occupied():
+    from datetime import timedelta
+    now = router.dt_util.utcnow()
+    site = {"zone": "zone.a", "presence_entities": ["binary_sensor.m"], "presence_minutes": 30}
+    def hass(state, age_min=0):
+        h = Hass({"zone.a": []})
+        base = h.states
+        h2 = types.SimpleNamespace(states=types.SimpleNamespace(get=lambda e: (
+            State([], state, now - timedelta(minutes=age_min)) if e == "binary_sensor.m" else base.get(e))))
+        return h2
+    assert router.site_occupied(hass("on", 600), site)
+    assert router.site_occupied(hass("off", 10), site)       # went idle recently
+    assert not router.site_occupied(hass("off", 90), site)   # idle too long
+    assert not router.site_occupied(hass("unavailable", 1), site)
+    assert not router.site_occupied(hass("on"), {"zone": "zone.a"})  # no sensors configured

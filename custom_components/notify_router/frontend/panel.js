@@ -69,7 +69,7 @@ class NotifyRouterPanel extends HTMLElement {
       const d = new Date(u);
       return d > new Date() ? "Suspended until " + d.toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" }) : null;
     };
-    const siRows = Object.entries(c.sites).map(([k, s]) => { const vs = voiceState(s); return `<tr><td>${esc(s.name)}</td><td><code>${esc(k)}</code></td><td>${esc(s.zone)}</td><td>${esc(s.tz || "HA zone")}</td>
+    const siRows = Object.entries(c.sites).map(([k, s]) => { const vs = voiceState(s); return `<tr><td>${esc(s.name)}</td><td><code>${esc(k)}</code></td><td>${esc(s.zone)}</td><td>${esc(s.tz || "HA zone")}${(s.presence_entities || []).length ? `<div class="sub" style="margin:0">+${s.presence_entities.length} presence sensor${s.presence_entities.length > 1 ? "s" : ""}</div>` : ""}</td>
       <td>${vs ? `<b>${esc(vs)}</b>` : "On"}</td>
       <td>${vs ? `<button class="t" data-act="resume-voice" data-key="${esc(k)}">Resume voice</button>` : `<button class="t" data-act="suspend-voice" data-key="${esc(k)}">Suspend voice</button>`}<button class="t" data-act="edit-site" data-key="${esc(k)}">Edit</button><button class="t d" data-act="del-site" data-key="${esc(k)}">Remove</button></td></tr>`; }).join("");
     const o = c.options;
@@ -212,11 +212,16 @@ class NotifyRouterPanel extends HTMLElement {
         <label>Id</label><input name="id" value="${act === "edit-site" ? esc(key) : ""}" ${act === "edit-site" ? "disabled" : ""} placeholder="e.g. cabin">
         <label>Name</label><input name="name" value="${esc(s.name)}">
         <label>Zone</label><select name="zone">${zones.map((e) => `<option value="${esc(e)}" ${e === s.zone ? "selected" : ""}>${esc(h.states[e].attributes.friendly_name || e)}</option>`).join("")}</select>
-        <label>Time zone</label>${this._tzSelect("tz", s.tz, "Home Assistant's time zone")}`,
+        <label>Time zone</label>${this._tzSelect("tz", s.tz, "Home Assistant's time zone")}
+        <label>Extra presence sensors (optional)</label>
+        <select name="pe" multiple size="6">${Object.keys(h.states).filter((e) => e.startsWith("binary_sensor.")).sort().map((e) => `<option value="${esc(e)}" ${(s.presence_entities || []).includes(e) ? "selected" : ""}>${esc(h.states[e].attributes.friendly_name || e)}</option>`).join("")}</select>
+        <p class="sub">Motion, occupancy or door sensors that also count the site as occupied, for guests without a tracked phone. Hold Ctrl/Cmd to pick several.</p>
+        <label>Still occupied for (minutes after last activity)</label><input type="number" name="pm" min="1" value="${esc(String(s.presence_minutes || 30))}">`,
         async (f) => {
           const id = act === "edit-site" ? key : f.elements.id.value.trim();
           if (!id) throw new Error("Enter an id");
-          await this._svc("save_site", { site_id: id, name: f.elements.name.value, zone: f.elements.zone.value, time_zone: f.elements.tz.value });
+          await this._svc("save_site", { site_id: id, name: f.elements.name.value, zone: f.elements.zone.value, time_zone: f.elements.tz.value,
+            ...(f.elements.pe.selectedOptions.length ? { presence_entities: [...f.elements.pe.selectedOptions].map((o) => o.value), presence_minutes: Number(f.elements.pm.value) || 30 } : {}) });
         });
     }
   }

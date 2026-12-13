@@ -77,9 +77,30 @@ def voice_suspended(site: dict | None, now: datetime | None = None) -> bool:
     return (now or dt_util.utcnow()) < end
 
 
+DEFAULT_PRESENCE_MINUTES = 30
+
+
+def sensor_presence(hass: HomeAssistant, site: dict, now: datetime | None = None) -> bool:
+    """True if any presence sensor of the site is on, or changed recently."""
+    minutes = site.get("presence_minutes") or DEFAULT_PRESENCE_MINUTES
+    now = now or dt_util.utcnow()
+    for ent in site.get("presence_entities") or []:
+        st = hass.states.get(ent)
+        if st is None or st.state in ("unavailable", "unknown"):
+            continue
+        if st.state == "on":
+            return True
+        changed = getattr(st, "last_changed", None)
+        if changed is not None and (now - changed).total_seconds() <= minutes * 60:
+            return True
+    return False
+
+
 def site_occupied(hass: HomeAssistant, site: dict) -> bool:
     persons = _zone_persons(hass, site["zone"])
-    return True if persons is None else bool(persons)
+    if persons is None:
+        return True
+    return bool(persons) or sensor_presence(hass, site)
 
 
 async def async_route(hass: HomeAssistant, store: dict, opts: dict, call: dict) -> list[str]:

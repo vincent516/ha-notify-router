@@ -42,3 +42,7 @@ their quiet hours, groups, speakers, sites, global options and a test sender. No
 ## Suspending voice
 
 Voice announcements can be paused per site from the settings page (Sites → Suspend voice) or with `notify_router.suspend_voice` (`site_id`, optional `minutes`; omit for until resumed) and `notify_router.resume_voice`. Critical alerts are still spoken.
+
+## Extra presence sensors
+
+A site normally counts as occupied when a tracked person is in its zone. Add motion, occupancy or door `binary_sensor`s to a site (Sites → Edit) and it also counts as occupied while any of them is on, or changed within the last N minutes (default 30). This covers guests without a tracked phone. It affects speakers only; phones still follow their person.
