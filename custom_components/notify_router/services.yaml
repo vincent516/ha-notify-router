@@ -2,7 +2,7 @@ send:
   fields:
     message: {required: true, selector: {text: {multiline: true}}}
     title: {selector: {text: {}}}
-    target: {example: household, selector: {text: {}}}
+    target: {required: true, example: household, description: "Id of an existing group (see the Groups section of the settings page)", selector: {text: {}}}
     priority: {default: normal, selector: {select: {options: [critical, time_sensitive, normal]}}}
     channel: {default: push, selector: {select: {options: [push, voice, both]}}}
     site: {description: "Site id(s) or zone entity. Only people at these sites, and speakers belonging to them, are notified. Leave empty for everyone.", selector: {object: {}}}
@@ -14,7 +14,7 @@ save_phone:
   fields:
     notify_service: {required: true, description: "Service name, e.g. mobile_app_my_phone", selector: {text: {}}}
     name: {selector: {text: {}}}
-    groups: {required: true, description: Comma-separated group ids, selector: {text: {}}}
+    groups: {required: true, description: Comma-separated ids of existing groups, selector: {text: {}}}
     quiet_start: {default: "22:00:00", selector: {time: {}}}
     quiet_end: {default: "08:00:00", selector: {time: {}}}
     time_zone: {description: "IANA zone, blank = Home Assistant zone", selector: {text: {}}}

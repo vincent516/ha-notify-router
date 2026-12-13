@@ -22,7 +22,7 @@ from .router import async_route, record_activity
 SIGNAL = "notify_router_updated"
 PLATFORMS = ["sensor"]
 PANEL_URL = "notify-router"
-VERSION = "0.5.6"
+VERSION = "0.5.7"
 
 
 @websocket_api.websocket_command({
@@ -65,15 +65,23 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         sidebar_icon="mdi:bell-cog", require_admin=True, config={})
     entry.async_on_unload(entry.add_update_listener(lambda h, e: async_dispatcher_send(h, SIGNAL)))
 
-    def ensure_groups(ids):
-        for g in ids:
-            data["groups"].setdefault(g, {"name": g.replace("_", " ").title()})
+    def require_groups(ids):
+        """Groups are created on the settings page (or save_group); never implicitly."""
+        unknown = [g for g in ids if g not in data["groups"]]
+        if unknown:
+            raise ServiceValidationError(
+                f"Unknown group(s): {', '.join(unknown)}. Existing groups: "
+                f"{', '.join(data['groups']) or 'none (create one first)'}")
 
     async def save():
         await store.async_save(data)
         async_dispatcher_send(hass, SIGNAL)
 
     async def send(call: ServiceCall):
+        gid = (call.data.get("target") or "").removeprefix("notify_")
+        if gid not in data["groups"]:
+            raise ServiceValidationError(
+                f"Unknown group '{gid}'. Existing groups: {', '.join(data['groups']) or 'none'}")
         decisions = await async_route(hass, data, entry.options, dict(call.data))
         record_activity(data, dict(call.data), decisions,
                         {**DEFAULTS, **entry.options}["dry_run"], dt_util.utcnow().isoformat())
@@ -87,7 +95,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     async def save_phone(call: ServiceCall):
         d, svc = call.data, call.data["notify_service"].removeprefix("notify.")
         groups = _ids(d["groups"])
-        ensure_groups(groups)
+        require_groups(groups)
         data["phones"][svc] = {
             "notify_service": svc, "name": d.get("name") or svc, "groups": groups,
             "start": d.get("quiet_start", "22:00:00"), "end": d.get("quiet_end", "08:00:00"),
@@ -100,7 +108,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
     async def save_speaker(call: ServiceCall):
         groups = _ids(call.data["groups"])
-        ensure_groups(groups)
+        require_groups(groups)
         data["speakers"][call.data["entity_id"]] = {
             "groups": groups, "site": _ids(call.data["site"])[0] if call.data.get("site") else None}
         await save()

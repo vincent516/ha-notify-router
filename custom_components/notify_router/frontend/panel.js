@@ -121,12 +121,11 @@ class NotifyRouterPanel extends HTMLElement {
 
   _groupBoxes(sel) {
     const gs = Object.entries(this._c.groups);
-    return `<label>Groups</label>${gs.map(([k, g]) => `<label class="chk"><input type="checkbox" name="g" value="${esc(k)}" ${sel.includes(k) ? "checked" : ""}>${esc(g.name)}</label>`).join("")}
-      <label>New groups (comma separated, optional)</label><input name="newg" placeholder="e.g. guests">`;
+    return `<label>Groups</label>${gs.map(([k, g]) => `<label class="chk"><input type="checkbox" name="g" value="${esc(k)}" ${sel.includes(k) ? "checked" : ""}>${esc(g.name)}</label>`).join("") || `<p class="sub">No groups yet. Add one in the Groups section first.</p>`}`;
   }
   _groupsValue(f) {
     const v = [...f.querySelectorAll("input[name=g]:checked")].map((i) => i.value);
-    return [...v, ...f.elements.newg.value.split(",").map((x) => x.trim()).filter(Boolean)].join(", ");
+    return v.join(", ");
   }
   _tzSelect(name, cur, blank) {
     return `<select name="${name}"><option value="">${blank}</option>${ZONES.map((z) => `<option ${z === cur ? "selected" : ""}>${esc(z)}</option>`).join("")}</select>`;
