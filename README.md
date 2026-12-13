@@ -1,9 +1,9 @@
 # Notification Router for Home Assistant
 
-One action to notify groups of phones and speakers, with:
+One action to notify groups of mobile devices (phones and tablets) and speakers, with:
 
 - **Groups** you manage at runtime (no YAML): send to `household`, `adults`, etc.
-- **Per-phone quiet hours** in the phone's own time zone (IANA zones, DST handled).
+- **Per-device quiet hours** in each mobile device's own time zone (IANA zones, DST handled).
   Normal priority arrives silently (iOS passive) instead of being suppressed;
   time-sensitive and critical are never silenced.
 - **Voice announcements** on speakers (`notify.*` entities) with a shared quiet window.
@@ -35,7 +35,7 @@ on a dashboard as buttons.
 v0.5: activity log, settings page, sites, backend and services. Early release; please report issues.
 
 ## Settings page
-The integration adds a **Notification Router** entry to the sidebar (admins only) with a recent-activity log, forms for phones and
+The integration adds a **Notification Router** entry to the sidebar (admins only) with a recent-activity log, forms for mobile devices and
 their quiet hours, groups, speakers, sites, global options and a test sender. No YAML or scripts needed.
 
 

@@ -12,7 +12,7 @@ send:
     data: {description: Extra mobile_app data, selector: {object: {}}}
 save_phone:
   fields:
-    notify_service: {required: true, description: "Service name, e.g. mobile_app_my_phone", selector: {text: {}}}
+    notify_service: {required: true, description: "Mobile app notify service (phone or tablet), e.g. mobile_app_my_phone", selector: {text: {}}}
     name: {selector: {text: {}}}
     groups: {required: true, description: Comma-separated ids of existing groups, selector: {text: {}}}
     quiet_start: {default: "22:00:00", selector: {time: {}}}

@@ -66,9 +66,9 @@ class NotifyRouterPanel extends HTMLElement {
     const det = (key, label, items) => `<details data-k="${esc(key)}" ${this._openKeys.has(key) ? "open" : ""}><summary class="sub" style="cursor:pointer">${label}</summary>${
       items.length ? `<ul class="mem">${items.map((i) => `<li>${i}</li>`).join("")}</ul>` : `<div class="sub">nothing configured</div>`}</details>`;
     const grMembers = (k) => {
-      const ph = Object.values(c.phones).filter((p) => p.groups.includes(k)).map((p) => `${esc(p.name)} <span class="sub">phone</span>`);
+      const ph = Object.values(c.phones).filter((p) => p.groups.includes(k)).map((p) => `${esc(p.name)} <span class="sub">mobile device</span>`);
       const sp = Object.entries(c.speakers).filter(([, x]) => x.groups.includes(k)).map(([e]) => `${esc(fname(e))} <span class="sub">speaker</span>`);
-      return det("g:" + k, `${ph.length} phones, ${sp.length} speakers`, [...ph, ...sp]);
+      return det("g:" + k, `${ph.length} mobile devices, ${sp.length} speakers`, [...ph, ...sp]);
     };
     const siMembers = (k, s) => {
       const sp = Object.entries(c.speakers).filter(([, x]) => x.site === k).map(([e]) => `${esc(fname(e))} <span class="sub">speaker</span>`);
@@ -98,8 +98,8 @@ class NotifyRouterPanel extends HTMLElement {
     main.innerHTML = `
       <div class="card"><h2>Recent activity</h2><p class="sub">Every notification sent through the router, newest first, and what happened for each recipient.</p>
         ${act.length ? `<table><tr><th>When</th><th>Notification</th><th>To</th><th>Priority</th><th>Result</th></tr>${actRows}</table><div class="row"><button class="t d" data-act="clear-activity">Clear activity</button></div>` : `<div class="empty">No notifications yet.</div>`}</div>
-      <div class="card"><h2>Phones</h2><p class="sub">Who receives push notifications, their groups and their quiet hours. During quiet hours normal alerts arrive silently; time-sensitive and critical are never silenced.</p>
-        ${tbl(["Phone", "Groups", "Quiet hours", "Time zone", "Person", ""], phoneRows, "Add phone", "add-phone")}</div>
+      <div class="card"><h2>Mobile devices</h2><p class="sub">Phones and tablets that receive push notifications, their groups and their quiet hours. During quiet hours normal alerts arrive silently; time-sensitive and critical are never silenced.</p>
+        ${tbl(["Device", "Groups", "Quiet hours", "Time zone", "Person", ""], phoneRows, "Add mobile device", "add-phone")}</div>
       <div class="card"><h2>Groups</h2><p class="sub">Automations send to a group by its id.</p>${tbl(["Name", "Id", "Members", ""], grRows, "Add group", "add-group")}</div>
       <div class="card"><h2>Speakers</h2><p class="sub">Voice announcements. A speaker follows its site's local time zone for voice quiet hours and only announces a site alert when someone is at that site.</p>
         ${tbl(["Speaker", "Groups", "Site", ""], spRows, "Add speaker", "add-speaker")}</div>
@@ -162,7 +162,7 @@ class NotifyRouterPanel extends HTMLElement {
     if (act.startsWith("del-")) {
       const kind = act.slice(4), name = { phone: c.phones, speaker: c.speakers, group: c.groups, site: c.sites }[kind][key];
       const label = name.name || key;
-      return this._open(`Remove ${kind}`, `<p>Remove <b>${esc(label)}</b>?${kind === "group" ? " It is taken off every phone and speaker." : ""}</p>`, async () => {
+      return this._open(`Remove ${kind === "phone" ? "mobile device" : kind}`, `<p>Remove <b>${esc(label)}</b>?${kind === "group" ? " It is taken off every mobile device and speaker." : ""}</p>`, async () => {
         if (kind === "phone") await this._svc("remove_phone", { notify_service: key });
         if (kind === "speaker") await this._svc("remove_speaker", { entity_id: key });
         if (kind === "group") await this._svc("remove_group", { group_id: key });
@@ -173,8 +173,8 @@ class NotifyRouterPanel extends HTMLElement {
       const p = act === "edit-phone" ? c.phones[key] : { notify_service: "", name: "", groups: [], start: "22:00:00", end: "08:00:00", tz: "", person: "" };
       const svcs = Object.keys(h.services.notify || {}).filter((s) => s.startsWith("mobile_app_") && (act === "edit-phone" || !(s in c.phones))).sort();
       const persons = Object.keys(h.states).filter((e) => e.startsWith("person."));
-      return this._open(act === "add-phone" ? "Add phone" : "Edit phone", `
-        <label>Phone</label><select name="svc" ${act === "edit-phone" ? "disabled" : ""}>${svcs.map((s) => `<option ${s === p.notify_service ? "selected" : ""}>${esc(s)}</option>`).join("")}</select>
+      return this._open(act === "add-phone" ? "Add mobile device" : "Edit mobile device", `
+        <label>Mobile device</label><select name="svc" ${act === "edit-phone" ? "disabled" : ""}>${svcs.map((s) => `<option ${s === p.notify_service ? "selected" : ""}>${esc(s)}</option>`).join("")}</select>
         <label>Name</label><input name="name" value="${esc(p.name)}" placeholder="shown in lists">
         ${this._groupBoxes(p.groups)}
         <div class="row"><div><label>Quiet from</label><input type="time" name="start" value="${esc(p.start.slice(0, 5))}"></div><div><label>Quiet until</label><input type="time" name="end" value="${esc(p.end.slice(0, 5))}"></div></div>
@@ -183,8 +183,8 @@ class NotifyRouterPanel extends HTMLElement {
         <label>Person (for site filtering)</label><select name="person"><option value="">none</option>${persons.map((e) => `<option value="${esc(e)}" ${e === p.person ? "selected" : ""}>${esc(h.states[e].attributes.friendly_name || e)}</option>`).join("")}</select>`,
         async (f) => {
           const svc = act === "edit-phone" ? key : f.elements.svc.value;
-          if (!svc) throw new Error(act === "add-phone" && !svcs.length ? "Every phone is already added" : "Pick a phone");
-          if (act === "add-phone" && c.phones[svc]) throw new Error("That phone is already added. Edit it instead.");
+          if (!svc) throw new Error(act === "add-phone" && !svcs.length ? "Every mobile device is already added" : "Pick a mobile device");
+          if (act === "add-phone" && c.phones[svc]) throw new Error("That mobile device is already added. Edit it instead.");
           const groups = this._groupsValue(f);
           if (!groups) throw new Error("Choose at least one group");
           await this._svc("save_phone", { notify_service: svc, name: f.elements.name.value || svc, groups, quiet_start: f.elements.start.value + ":00",
@@ -234,7 +234,7 @@ class NotifyRouterPanel extends HTMLElement {
         <label>Time zone</label>${this._tzSelect("tz", s.tz, "Home Assistant's time zone")}
         <label>Extra presence sensors (optional)</label>
         <select name="pe" multiple size="6">${Object.keys(h.states).filter((e) => e.startsWith("binary_sensor.")).sort().map((e) => `<option value="${esc(e)}" ${(s.presence_entities || []).includes(e) ? "selected" : ""}>${esc(h.states[e].attributes.friendly_name || e)}</option>`).join("")}</select>
-        <p class="sub">Motion, occupancy or door sensors that also count the site as occupied, for guests without a tracked phone. Hold Ctrl/Cmd to pick several.</p>
+        <p class="sub">Motion, occupancy or door sensors that also count the site as occupied, for guests without a tracked mobile device. Hold Ctrl/Cmd to pick several.</p>
         <label>Still occupied for (minutes after last activity)</label><input type="number" name="pm" min="1" value="${esc(String(s.presence_minutes || 30))}">`,
         async (f) => {
           const id = act === "edit-site" ? key : f.elements.id.value.trim();
