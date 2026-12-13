@@ -1,0 +1,37 @@
+send:
+  fields:
+    message: {required: true, selector: {text: {multiline: true}}}
+    title: {selector: {text: {}}}
+    target: {example: household, selector: {text: {}}}
+    priority: {default: normal, selector: {select: {options: [critical, time_sensitive, normal, low]}}}
+    channel: {default: push, selector: {select: {options: [push, voice, both]}}}
+    site: {description: Only deliver to people currently in this zone, selector: {entity: {domain: zone}}}
+    quiet_behavior: {description: Override what happens in quiet hours, selector: {select: {options: [deliver, silent, drop]}}}
+    tag: {selector: {text: {}}}
+    data: {description: Extra mobile_app data, selector: {object: {}}}
+save_phone:
+  fields:
+    notify_service: {required: true, description: "Service name, e.g. mobile_app_my_phone", selector: {text: {}}}
+    name: {selector: {text: {}}}
+    groups: {required: true, description: Comma-separated group ids, selector: {text: {}}}
+    quiet_start: {default: "22:00:00", selector: {time: {}}}
+    quiet_end: {default: "08:00:00", selector: {time: {}}}
+    time_zone: {description: "IANA zone, blank = Home Assistant zone", selector: {text: {}}}
+    person: {description: Person used for site filtering, selector: {entity: {domain: person}}}
+remove_phone:
+  fields:
+    notify_service: {required: true, selector: {text: {}}}
+save_speaker:
+  fields:
+    entity_id: {required: true, selector: {entity: {domain: notify}}}
+    groups: {required: true, selector: {text: {}}}
+remove_speaker:
+  fields:
+    entity_id: {required: true, selector: {entity: {domain: notify}}}
+save_group:
+  fields:
+    group_id: {required: true, selector: {text: {}}}
+    name: {selector: {text: {}}}
+remove_group:
+  fields:
+    group_id: {required: true, selector: {text: {}}}

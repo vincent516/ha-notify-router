@@ -1,0 +1,11 @@
+{
+  "config": {
+    "step": {"user": {"title": "Notification Router", "data": {
+      "quiet_enabled": "Enable quiet hours", "voice_quiet_start": "Voice silent from",
+      "voice_quiet_end": "Voice speaks again at", "dry_run": "Dry run (log only)"}}},
+    "abort": {"single_instance_allowed": "Only one instance is supported."}
+  },
+  "options": {"step": {"init": {"title": "Notification Router", "data": {
+      "quiet_enabled": "Enable quiet hours", "voice_quiet_start": "Voice silent from",
+      "voice_quiet_end": "Voice speaks again at", "dry_run": "Dry run (log only)"}}}}
+}
