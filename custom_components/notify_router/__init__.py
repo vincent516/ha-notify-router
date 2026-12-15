@@ -14,7 +14,12 @@ from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.storage import Store
 
-from .const import CHANNELS, DEFAULTS, DOMAIN, PRIORITIES, QUIET_BEHAVIORS, STORAGE_KEY, STORAGE_VERSION
+from .const import (CHANNELS, CONF_ACTIVITY_CHARS, CONF_ACTIVITY_LIMIT, CONF_ACTIVITY_SHOWN,
+                    CONF_DRY_RUN, CONF_IF_NOBODY, CONF_NIGHT_END, CONF_NIGHT_START,
+                    CONF_PHONE_END, CONF_PHONE_START, CONF_PRESENCE_MINUTES, CONF_QB_CRITICAL,
+                    CONF_QB_NORMAL, CONF_QB_TIME_SENSITIVE, CONF_QUIET_ENABLED, CONF_VOICE_END,
+                    CONF_VOICE_START, DEFAULT_PLATFORM, DEFAULTS, DOMAIN, IF_NOBODY,
+                    PLATFORMS as PHONE_PLATFORMS, PRIORITIES, QUIET_BEHAVIORS, STORAGE_KEY, STORAGE_VERSION)
 from homeassistant.util import dt as dt_util
 
 from .router import async_route, record_activity
@@ -22,13 +27,32 @@ from .router import async_route, record_activity
 SIGNAL = "notify_router_updated"
 PLATFORMS = ["sensor"]
 PANEL_URL = "notify-router"
-VERSION = "0.7.0"
+VERSION = "0.8.0"
+
+
+def _time(v):
+    cv.time(v)
+    return str(v) if len(str(v)) > 5 else f"{v}:00"
+
+
+_quiet = vol.In(QUIET_BEHAVIORS)
+_mins = vol.All(vol.Coerce(int), vol.Range(min=1, max=1440))
+OPTION_VALIDATORS = {
+    CONF_QUIET_ENABLED: bool, CONF_DRY_RUN: bool,
+    CONF_VOICE_START: _time, CONF_VOICE_END: _time,
+    CONF_QB_CRITICAL: _quiet, CONF_QB_TIME_SENSITIVE: _quiet, CONF_QB_NORMAL: _quiet,
+    CONF_PHONE_START: _time, CONF_PHONE_END: _time,
+    CONF_PRESENCE_MINUTES: _mins, CONF_IF_NOBODY: vol.In(IF_NOBODY),
+    CONF_NIGHT_START: _time, CONF_NIGHT_END: _time,
+    CONF_ACTIVITY_LIMIT: vol.All(vol.Coerce(int), vol.Range(min=1, max=1000)),
+    CONF_ACTIVITY_SHOWN: vol.All(vol.Coerce(int), vol.Range(min=1, max=200)),
+    CONF_ACTIVITY_CHARS: vol.All(vol.Coerce(int), vol.Range(min=20, max=1000)),
+}
 
 
 @websocket_api.websocket_command({
     vol.Required("type"): "notify_router/set_options",
-    vol.Required("quiet_enabled"): bool, vol.Required("dry_run"): bool,
-    vol.Required("voice_quiet_start"): cv.string, vol.Required("voice_quiet_end"): cv.string,
+    **{vol.Optional(k): v for k, v in OPTION_VALIDATORS.items()},
 })
 @websocket_api.require_admin
 @callback
@@ -37,7 +61,7 @@ def ws_set_options(hass, connection, msg):
     if not entries:
         connection.send_error(msg["id"], "not_loaded", "Notification Router is not set up")
         return
-    opts = {k: msg[k] for k in DEFAULTS}
+    opts = {**DEFAULTS, **entries[0].options, **{k: msg[k] for k in DEFAULTS if k in msg}}
     hass.config_entries.async_update_entry(entries[0], options=opts)
     connection.send_result(msg["id"])
 
@@ -73,6 +97,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                 f"Unknown group(s): {', '.join(unknown)}. Existing groups: "
                 f"{', '.join(data['groups']) or 'none (create one first)'}")
 
+    def opts():
+        return {**DEFAULTS, **entry.options}
+
     async def save():
         await store.async_save(data)
         async_dispatcher_send(hass, SIGNAL)
@@ -82,9 +109,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         if gid not in data["groups"]:
             raise ServiceValidationError(
                 f"Unknown group '{gid}'. Existing groups: {', '.join(data['groups']) or 'none'}")
-        decisions = await async_route(hass, data, entry.options, dict(call.data))
-        record_activity(data, dict(call.data), decisions,
-                        {**DEFAULTS, **entry.options}["dry_run"], dt_util.utcnow().isoformat())
+        o = opts()
+        decisions = await async_route(hass, data, o, dict(call.data))
+        record_activity(data, dict(call.data), decisions, o[CONF_DRY_RUN], dt_util.utcnow().isoformat(),
+                        o[CONF_ACTIVITY_LIMIT], o[CONF_ACTIVITY_CHARS])
         await save()
         return {"decisions": decisions}
 
@@ -96,10 +124,14 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         d, svc = call.data, call.data["notify_service"].removeprefix("notify.")
         groups = _ids(d["groups"])
         require_groups(groups)
+        platform = d.get("platform") or DEFAULT_PLATFORM
+        if platform not in PHONE_PLATFORMS:
+            raise ServiceValidationError(f"Unknown platform '{platform}'. Use one of: {', '.join(PHONE_PLATFORMS)}")
+        o = opts()
         data["phones"][svc] = {
             "notify_service": svc, "name": d.get("name") or svc, "groups": groups,
-            "start": d.get("quiet_start", "22:00:00"), "end": d.get("quiet_end", "08:00:00"),
-            "tz": d.get("time_zone") or None, "person": d.get("person")}
+            "start": d.get("quiet_start") or o[CONF_PHONE_START], "end": d.get("quiet_end") or o[CONF_PHONE_END],
+            "tz": d.get("time_zone") or None, "person": d.get("person"), "platform": platform}
         await save()
 
     async def remove_phone(call: ServiceCall):
@@ -116,6 +148,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     async def save_site(call: ServiceCall):
         sid = _ids(call.data["site_id"])[0]
         old = data["sites"].get(sid, {})
+        vs, ve = call.data.get("voice_quiet_start"), call.data.get("voice_quiet_end")
+        if bool(vs) != bool(ve):  # validate before touching the stored site
+            raise ServiceValidationError("Set both voice_quiet_start and voice_quiet_end, or neither")
+        if vs and ve:
+            vs, ve = _time(vs), _time(ve)
         data["sites"][sid] = {"name": call.data.get("name") or sid.replace("_", " ").title(),
                               "zone": call.data["zone"], "tz": call.data.get("time_zone") or None}
         if call.data.get("presence_entities"):
@@ -126,6 +163,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             data["sites"][sid]["notify_radius_m"] = round(float(call.data["notify_radius_miles"]) * 1609.344)
         if call.data.get("presence_devices"):
             data["sites"][sid]["presence_devices"] = list(call.data["presence_devices"])
+        if vs and ve:
+            data["sites"][sid]["voice_quiet_start"], data["sites"][sid]["voice_quiet_end"] = vs, ve
         if old.get("voice_suspended_until"):
             data["sites"][sid]["voice_suspended_until"] = old["voice_suspended_until"]
         await save()
@@ -175,7 +214,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         vol.Optional("priority", default="normal"): vol.In(PRIORITIES),
         vol.Optional("channel", default="push"): vol.In(CHANNELS),
         vol.Optional("site", default=[]): vol.All(cv.ensure_list, [cv.string]),
-        vol.Optional("if_nobody_there", default="drop"): vol.In(["drop", "everyone"]),
+        vol.Optional("if_nobody_there"): vol.In(IF_NOBODY),
+        vol.Optional("escalate_at_night", default=False): cv.boolean,
         vol.Optional("quiet_behavior"): vol.In(QUIET_BEHAVIORS),
         vol.Optional("tag"): cv.string, vol.Optional("data"): dict,
     }), supports_response=SupportsResponse.OPTIONAL)

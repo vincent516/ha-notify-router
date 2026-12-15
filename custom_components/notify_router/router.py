@@ -1,6 +1,7 @@
 """Routing logic."""
 from __future__ import annotations
 
+import json
 import logging
 import math
 from datetime import datetime, time
@@ -9,11 +10,15 @@ from zoneinfo import ZoneInfo
 from homeassistant.core import HomeAssistant
 from homeassistant.util import dt as dt_util
 
-from .const import CONF_DRY_RUN, CONF_QUIET_ENABLED, CONF_VOICE_END, CONF_VOICE_START, DEFAULTS
+from .const import (ANDROID_CRITICAL_CHANNEL, ANDROID_QUIET_CHANNEL, CONF_ACTIVITY_CHARS,
+                    CONF_ACTIVITY_LIMIT, CONF_DRY_RUN, CONF_IF_NOBODY, CONF_NIGHT_END,
+                    CONF_NIGHT_START, CONF_PRESENCE_MINUTES, CONF_QB_NORMAL, CONF_QUIET_ENABLED, CONF_VOICE_END,
+                    CONF_VOICE_START, DEFAULT_PLATFORM, DEFAULTS, MAX_ATTRIBUTE_BYTES, QB_OPTION)
 
 _LOGGER = logging.getLogger(__name__)
 
-DEFAULT_QB = {"critical": "deliver", "time_sensitive": "deliver", "normal": "silent"}
+# Kept for backwards compatibility; the effective values come from the options.
+DEFAULT_QB = {p: DEFAULTS[o] for p, o in QB_OPTION.items()}
 
 
 def _t(v: str) -> time:
@@ -105,12 +110,13 @@ def voice_suspended(site: dict | None, now: datetime | None = None) -> bool:
     return (now or dt_util.utcnow()) < end
 
 
-DEFAULT_PRESENCE_MINUTES = 30
+DEFAULT_PRESENCE_MINUTES = DEFAULTS[CONF_PRESENCE_MINUTES]
 
 
-def sensor_presence(hass: HomeAssistant, site: dict, now: datetime | None = None) -> bool:
+def sensor_presence(hass: HomeAssistant, site: dict, now: datetime | None = None,
+                    default_minutes: int = DEFAULT_PRESENCE_MINUTES) -> bool:
     """True if any presence sensor of the site is on, or changed recently."""
-    minutes = site.get("presence_minutes") or DEFAULT_PRESENCE_MINUTES
+    minutes = site.get("presence_minutes") or default_minutes
     now = now or dt_util.utcnow()
     for ent in site.get("presence_entities") or []:
         st = hass.states.get(ent)
@@ -143,31 +149,114 @@ def device_presence(hass: HomeAssistant, site: dict) -> bool:
     return False
 
 
-def site_occupied(hass: HomeAssistant, site: dict) -> bool:
+def site_occupied(hass: HomeAssistant, site: dict,
+                  default_minutes: int = DEFAULT_PRESENCE_MINUTES) -> bool:
     persons = _zone_persons(hass, site["zone"])
     if persons is None:
         return True
-    return bool(persons) or device_presence(hass, site) or sensor_presence(hass, site)
+    return (bool(persons) or device_presence(hass, site)
+            or sensor_presence(hass, site, default_minutes=default_minutes))
+
+
+def nearest_member(hass: HomeAssistant, members: dict, sites: list[dict]) -> tuple[str, float] | None:
+    """The (key, meters) of the member whose person is closest to any of the sites' zones."""
+    best: tuple[str, float] | None = None
+    for key, ph in members.items():
+        person = ph.get("person")
+        pst = hass.states.get(person) if person else None
+        if pst is None:
+            continue
+        for site in sites:
+            zst = hass.states.get(site["zone"])
+            if zst is None:
+                continue
+            try:
+                d = distance_m(float(pst.attributes["latitude"]), float(pst.attributes["longitude"]),
+                               float(zst.attributes["latitude"]), float(zst.attributes["longitude"]))
+            except (KeyError, TypeError, ValueError):
+                continue
+            if best is None or d < best[1]:
+                best = (key, d)
+    return best
+
+
+def push_data(platform: str | None, mode: str, prio: str) -> dict:
+    """Platform specific mobile_app payload for one delivery.
+
+    mode is deliver or silent (drop never reaches here). iOS uses
+    interruption levels; Android uses priority, ttl and notification channels;
+    "other" adds nothing so any notify platform accepts it.
+    """
+    platform = platform or DEFAULT_PLATFORM
+    if platform == "ios":
+        push: dict = {}
+        if mode == "silent":
+            push["interruption-level"] = "passive"
+        elif prio == "time_sensitive":
+            push["interruption-level"] = "time-sensitive"
+        elif prio == "critical":
+            push["interruption-level"] = "critical"
+            push["sound"] = {"name": "default", "critical": 1, "volume": 1.0}
+        return {"push": push}
+    if platform == "android":
+        if mode == "silent":
+            return {"channel": ANDROID_QUIET_CHANNEL, "importance": "low"}
+        if prio == "critical":
+            return {"channel": ANDROID_CRITICAL_CHANNEL, "importance": "high", "priority": "high", "ttl": 0}
+        if prio == "time_sensitive":
+            return {"priority": "high", "ttl": 0}
+    return {}
+
+
+def fit_activity(entries: list[dict], shown: int, max_bytes: int = MAX_ATTRIBUTE_BYTES) -> list[dict]:
+    """Newest-first slice of the log that fits both a count and a serialized size."""
+    out = list(reversed(entries))[:max(shown, 0)]
+    while out and len(json.dumps(out, separators=(",", ":"))) > max_bytes:
+        out.pop()
+    return out
+
+
+def night_active(opts: dict, tz_name: str | None) -> bool:
+    """True when the site-local time is inside the configured night window."""
+    return in_window(local_now(tz_name).time(), _t(opts[CONF_NIGHT_START]), _t(opts[CONF_NIGHT_END]))
+
+
+def voice_window(site: dict | None, opts: dict) -> tuple[time, time]:
+    """A site's own voice quiet hours, else the global ones. Equal start and end = no quiet hours."""
+    if site and site.get("voice_quiet_start") and site.get("voice_quiet_end"):
+        return _t(site["voice_quiet_start"]), _t(site["voice_quiet_end"])
+    return _t(opts[CONF_VOICE_START]), _t(opts[CONF_VOICE_END])
 
 
 async def async_route(hass: HomeAssistant, store: dict, opts: dict, call: dict) -> list[str]:
     """Deliver a notification. Returns a log of decisions."""
     opts = {**DEFAULTS, **opts}
     prio = call.get("priority", "normal")
-    qb = call.get("quiet_behavior") or DEFAULT_QB.get(prio, "silent")
     ch = call.get("channel", "push")
     gid = (call.get("target") or "").removeprefix("notify_")
     sites = resolve_sites(store, call.get("site") or [])
-    fallback = call.get("if_nobody_there", "drop")
+    fallback = call.get("if_nobody_there") or opts[CONF_IF_NOBODY]
     dry = opts[CONF_DRY_RUN]
     log: list[str] = []
+
+    if call.get("escalate_at_night") and prio != "critical":
+        tz = next((s.get("tz") for s in sites if s.get("tz")), None)
+        if night_active(opts, tz):
+            log.append(f"night: {prio} raised to critical")
+            prio = "critical"
+    qb = call.get("quiet_behavior") or opts[QB_OPTION.get(prio, CONF_QB_NORMAL)]
 
     if ch in ("push", "both"):
         members = {k: p for k, p in store["phones"].items() if gid in p.get("groups", [])}
         near = {k: person_near(hass, p.get("person"), sites) for k, p in members.items()}
-        if sites and members and not any(near.values()) and fallback == "everyone":
-            near = {k: True for k in members}
-            log.append("nobody at site: sending to whole group")
+        if sites and members and not any(near.values()) and fallback in ("everyone", "nearest"):
+            pick = nearest_member(hass, members, sites) if fallback == "nearest" else None
+            if pick:
+                near = {k: k == pick[0] for k in members}
+                log.append(f"nobody at site: sending to nearest ({pick[0]}, {pick[1] / 1609.344:.1f} mi)")
+            else:
+                near = {k: True for k in members}
+                log.append("nobody at site: sending to whole group")
         for key, ph in members.items():
             if not near[key]:
                 log.append(f"{key}: away")
@@ -178,15 +267,7 @@ async def async_route(hass: HomeAssistant, store: dict, opts: dict, call: dict) 
             if mode == "drop":
                 log.append(f"{key}: dropped (quiet)")
                 continue
-            push: dict = {}
-            if mode == "silent":
-                push["interruption-level"] = "passive"
-            elif prio == "time_sensitive":
-                push["interruption-level"] = "time-sensitive"
-            elif prio == "critical":
-                push["interruption-level"] = "critical"
-                push["sound"] = {"name": "default", "critical": 1, "volume": 1.0}
-            data = {"push": push, **(call.get("data") or {})}
+            data = {**push_data(ph.get("platform"), mode, prio), **(call.get("data") or {})}
             if call.get("tag"):
                 data["tag"] = call["tag"]
             log.append(f"{key}: {mode}")
@@ -212,12 +293,12 @@ async def async_route(hass: HomeAssistant, store: dict, opts: dict, call: dict) 
             # Voice never crosses locations: a speaker only speaks when
             # someone is at its own site (unless the alert asks for
             # if_nobody_there=everyone).
-            if site and not site_occupied(hass, site) and fallback != "everyone":
+            if site and not site_occupied(hass, site, opts[CONF_PRESENCE_MINUTES]) and fallback != "everyone":
                 log.append(f"{ent}: nobody at site")
                 continue
             now = local_now(site["tz"] if site else None).time()
-            quiet = opts[CONF_QUIET_ENABLED] and in_window(
-                now, _t(opts[CONF_VOICE_START]), _t(opts[CONF_VOICE_END]))
+            start, end = voice_window(site, opts)
+            quiet = opts[CONF_QUIET_ENABLED] and in_window(now, start, end)
             if quiet and qb != "deliver":
                 log.append(f"{ent}: dropped (quiet)")
                 continue
@@ -233,16 +314,17 @@ async def async_route(hass: HomeAssistant, store: dict, opts: dict, call: dict) 
     return log
 
 
-ACTIVITY_LIMIT = 100
+ACTIVITY_LIMIT = DEFAULTS[CONF_ACTIVITY_LIMIT]
 
 
-def record_activity(data: dict, call: dict, decisions: list[str], dry_run: bool, now_iso: str) -> None:
+def record_activity(data: dict, call: dict, decisions: list[str], dry_run: bool, now_iso: str,
+                    limit: int = ACTIVITY_LIMIT, max_chars: int = DEFAULTS[CONF_ACTIVITY_CHARS]) -> None:
     """Append one entry to the rolling activity log (newest last, capped)."""
     log = data.setdefault("activity", [])
     log.append({
         "ts": now_iso,
         "title": call.get("title") or "",
-        "message": (call.get("message") or "")[:200],
+        "message": (call.get("message") or "")[:max_chars],
         "target": call.get("target") or "",
         "priority": call.get("priority", "normal"),
         "channel": call.get("channel", "push"),
@@ -250,4 +332,4 @@ def record_activity(data: dict, call: dict, decisions: list[str], dry_run: bool,
         "decisions": list(decisions),
         "dry_run": bool(dry_run),
     })
-    del log[:-ACTIVITY_LIMIT]
+    del log[:-max(limit, 1)]

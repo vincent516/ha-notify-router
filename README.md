@@ -6,7 +6,7 @@ One action to notify groups of mobile devices (phones and tablets) and speakers,
 - **Per-device quiet hours** in each mobile device's own time zone (IANA zones, DST handled).
   Normal priority arrives silently (iOS passive) instead of being suppressed;
   time-sensitive and critical are never silenced.
-- **Voice announcements** on speakers (`notify.*` entities) with a shared quiet window.
+- **Voice announcements** on speakers (`notify.*` entities) with a global quiet window that each site can override.
 - **Sites**: a site is a named place (a zone plus a time zone), for example a second home or an office.
   Speakers belong to a site and follow its time zone for quiet hours. An alert with `site: [home]`
   reaches only people at that site and speakers in it, and speakers stay quiet if nobody is there.
@@ -32,7 +32,7 @@ save_group / remove_group / save_site / remove_site` (all have forms under Devel
 on a dashboard as buttons.
 
 ## Status
-v0.5: activity log, settings page, sites, backend and services. Early release; please report issues.
+v0.8: configurable quiet behavior, per-site voice hours, iOS/Android payloads, night escalation. Early release; please report issues.
 
 ## Settings page
 The integration adds a **Notification Router** entry to the sidebar (admins only) with a recent-activity log, forms for mobile devices and
@@ -53,3 +53,15 @@ Sites can also count mobile devices as presence: add `device_tracker` entities (
 ## Notify radius
 
 A site's push notifications go to people inside its zone. Set a **notify radius** on the site (in miles, measured from the zone center) and people within that distance also receive them, without enlarging the zone itself. It applies to mobile devices only; speakers still require someone inside the zone.
+
+## Options (v0.8)
+
+Everything below is under **Global options** on the settings page (or Settings, Devices and services, Notification Router, Configure). Nothing is hardcoded:
+
+- **Quiet-hour behavior per priority**: `deliver`, `silent` or `drop` for critical, time-sensitive and normal alerts. A call can still override it with `quiet_behavior`.
+- **Voice quiet hours**: a global window, plus an optional window per site (Sites, Edit). Equal start and end means never quiet.
+- **Platform per mobile device** (`ios`, `android`, `other`). iOS gets interruption levels and the critical sound; Android gets `priority: high`, `ttl: 0` and notification channels (`alarm_stream` for critical, a low-importance `notify_router_quiet` channel for silent); `other` adds nothing. Existing devices stay `ios`.
+- **Defaults for new items**: quiet hours for new mobile devices, minutes a presence sensor keeps a site occupied, and the default `if_nobody_there`.
+- **`if_nobody_there`**: `drop`, `everyone` (the whole group) or `nearest` (only the group member closest to the site; falls back to everyone when no one has a location; speakers treat it as drop).
+- **Night window and `escalate_at_night`**: send with `escalate_at_night: true` and the alert is raised to critical while the site's local time is inside the night window (default 23:00-06:00).
+- **Activity log**: entries kept, entries shown on the status sensor, and message characters kept. The sensor also trims the list to stay under Home Assistant's 16 KB attribute limit.

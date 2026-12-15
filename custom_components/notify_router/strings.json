@@ -1,11 +1,55 @@
 {
   "config": {
-    "step": {"user": {"title": "Notification Router", "data": {
-      "quiet_enabled": "Enable quiet hours", "voice_quiet_start": "Voice silent from (each site's local time)",
-      "voice_quiet_end": "Voice speaks again at (each site's local time)", "dry_run": "Dry run (log only)"}}},
-    "abort": {"single_instance_allowed": "Only one instance is supported."}
+    "step": {
+      "user": {
+        "title": "Notification Router",
+        "data": {
+          "quiet_enabled": "Enable quiet hours",
+          "voice_quiet_start": "Voice silent from (each site's local time)",
+          "voice_quiet_end": "Voice speaks again at (each site's local time)",
+          "dry_run": "Dry run (log only)",
+          "quiet_critical": "Critical alerts in quiet hours",
+          "quiet_time_sensitive": "Time-sensitive alerts in quiet hours",
+          "quiet_normal": "Normal alerts in quiet hours",
+          "phone_quiet_start": "New mobile devices: quiet from",
+          "phone_quiet_end": "New mobile devices: quiet until",
+          "presence_minutes": "Presence sensors: minutes still occupied after last activity",
+          "if_nobody_there": "When nobody is at the site (default)",
+          "night_start": "Night window starts (escalate_at_night)",
+          "night_end": "Night window ends (escalate_at_night)",
+          "activity_limit": "Activity log: entries kept",
+          "activity_shown": "Activity log: entries shown on the status sensor",
+          "activity_message_chars": "Activity log: message characters kept"
+        }
+      }
+    },
+    "abort": {
+      "single_instance_allowed": "Only one instance is supported."
+    }
   },
-  "options": {"step": {"init": {"title": "Notification Router", "data": {
-      "quiet_enabled": "Enable quiet hours", "voice_quiet_start": "Voice silent from (each site's local time)",
-      "voice_quiet_end": "Voice speaks again at (each site's local time)", "dry_run": "Dry run (log only)"}}}}
+  "options": {
+    "step": {
+      "init": {
+        "title": "Notification Router",
+        "data": {
+          "quiet_enabled": "Enable quiet hours",
+          "voice_quiet_start": "Voice silent from (each site's local time)",
+          "voice_quiet_end": "Voice speaks again at (each site's local time)",
+          "dry_run": "Dry run (log only)",
+          "quiet_critical": "Critical alerts in quiet hours",
+          "quiet_time_sensitive": "Time-sensitive alerts in quiet hours",
+          "quiet_normal": "Normal alerts in quiet hours",
+          "phone_quiet_start": "New mobile devices: quiet from",
+          "phone_quiet_end": "New mobile devices: quiet until",
+          "presence_minutes": "Presence sensors: minutes still occupied after last activity",
+          "if_nobody_there": "When nobody is at the site (default)",
+          "night_start": "Night window starts (escalate_at_night)",
+          "night_end": "Night window ends (escalate_at_night)",
+          "activity_limit": "Activity log: entries kept",
+          "activity_shown": "Activity log: entries shown on the status sensor",
+          "activity_message_chars": "Activity log: message characters kept"
+        }
+      }
+    }
+  }
 }

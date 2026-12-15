@@ -182,3 +182,161 @@ def test_notify_radius_extends_person_near():
     assert not router.person_near(h, "person.far", [site1])
     assert not router.person_near(h, "person.nogps", [site1])
     assert router.distance_m(0, 0, 0.0145, 0) > 1500 and router.distance_m(0, 0, 0.0145, 0) < 1700
+
+
+# ---- v0.8: configurable behavior -------------------------------------------------
+
+def go(hass, store=None, opts=None, **call):
+    call.setdefault("message", "m"); call.setdefault("target", "g")
+    return asyncio.run(router.async_route(hass, store or STORE, {"dry_run": True, **(opts or {})}, call))
+
+
+def test_quiet_behavior_is_configurable_per_priority():
+    h = Hass({})
+    assert go(h, channel="push") == ["p1: silent"]                                      # default normal = silent
+    assert go(h, opts={"quiet_normal": "drop"}, channel="push") == ["p1: dropped (quiet)"]
+    assert go(h, opts={"quiet_time_sensitive": "silent"}, channel="push", priority="time_sensitive") == ["p1: silent"]
+    assert go(h, opts={"quiet_critical": "silent"}, channel="push", priority="critical") == ["p1: silent"]
+    # a per-call override still wins
+    assert go(h, opts={"quiet_normal": "drop"}, channel="push", quiet_behavior="deliver") == ["p1: deliver"]
+
+
+def test_voice_quiet_follows_priority_option():
+    h = Hass({"zone.b": ["person.x"], "zone.a": []})
+    assert "notify.sb: dropped (quiet)" in go(h, channel="voice", site=["b"])
+    assert "notify.sb: deliver" in go(h, opts={"quiet_normal": "deliver"}, channel="voice", site=["b"])
+
+
+def test_site_voice_hours_override_global():
+    h = Hass({"zone.a": ["person.x"], "zone.b": ["person.x"]})
+    sites = {**STORE["sites"]}
+    # Chicago is 07:00: global 22-08 is quiet, own 22-06 is not
+    sites["b"] = {**sites["b"], "voice_quiet_start": "22:00:00", "voice_quiet_end": "06:00:00"}
+    assert "notify.sb: deliver" in go(h, {**STORE, "sites": sites}, channel="voice")
+    # equal start and end = never quiet
+    sites["b"] = {**sites["b"], "voice_quiet_start": "00:00:00", "voice_quiet_end": "00:00:00"}
+    assert "notify.sb: deliver" in go(h, {**STORE, "sites": sites}, channel="voice")
+    # site a (08:00 New York) has no override: global window, not quiet at 08:00
+    assert "notify.sa: deliver" in go(h, channel="voice")
+    # a site with only one time set falls back to global
+    sites["b"] = {**sites["b"], "voice_quiet_start": "22:00:00", "voice_quiet_end": ""}
+    assert "notify.sb: dropped (quiet)" in go(h, {**STORE, "sites": sites}, channel="voice")
+
+
+def test_push_payload_per_platform():
+    assert router.push_data("ios", "deliver", "normal") == {"push": {}}
+    assert router.push_data(None, "deliver", "time_sensitive") == {"push": {"interruption-level": "time-sensitive"}}
+    assert router.push_data("ios", "silent", "normal") == {"push": {"interruption-level": "passive"}}
+    crit = router.push_data("ios", "deliver", "critical")["push"]
+    assert crit["interruption-level"] == "critical" and crit["sound"]["critical"] == 1
+    assert router.push_data("android", "deliver", "normal") == {}
+    assert router.push_data("android", "deliver", "time_sensitive") == {"priority": "high", "ttl": 0}
+    a = router.push_data("android", "deliver", "critical")
+    assert a["channel"] == "alarm_stream" and a["priority"] == "high" and a["ttl"] == 0 and "push" not in a
+    q = router.push_data("android", "silent", "normal")
+    assert q["channel"] == router.ANDROID_QUIET_CHANNEL and q["importance"] == "low"
+    assert router.push_data("other", "deliver", "critical") == {}
+    assert router.push_data("other", "silent", "normal") == {}
+
+
+def test_phone_platform_reaches_service_call():
+    store = {**STORE, "phones": {
+        "ios1": {**STORE["phones"]["p1"], "notify_service": "ios1", "platform": "ios"},
+        "and1": {**STORE["phones"]["p1"], "notify_service": "and1", "platform": "android"}}}
+    h = Hass({})
+    asyncio.run(router.async_route(h, store, {}, {"message": "m", "target": "g", "priority": "critical", "data": {"url": "/x"}}))
+    sent = {a[1]: a[2]["data"] for a, _ in h.services.calls}
+    assert sent["ios1"]["push"]["interruption-level"] == "critical" and sent["ios1"]["url"] == "/x"
+    assert sent["and1"]["channel"] == "alarm_stream" and "push" not in sent["and1"] and sent["and1"]["url"] == "/x"
+
+
+def test_escalate_at_night():
+    h = Hass({})
+    # 07:00 Chicago is outside 23-06 but inside a 06-08 window
+    out = go(h, opts={"night_start": "06:00:00", "night_end": "08:00:00"}, channel="push", site=["b"],
+             if_nobody_there="everyone", escalate_at_night=True)
+    assert out[0] == "night: normal raised to critical" and "p1: deliver" in out   # critical is not silenced
+    out = go(h, channel="push", escalate_at_night=True)                             # default window 23-06: 07:00 is outside
+    assert out == ["p1: silent"]
+    out = go(h, opts={"night_start": "06:00:00", "night_end": "08:00:00"}, channel="push")
+    assert out == ["p1: silent"]                                                    # flag not set
+    # the site's time zone decides: New York is 08:00 (outside 06-08), Chicago 07:00 (inside)
+    opts = {"night_start": "06:00:00", "night_end": "08:00:00"}
+    assert go(h, opts=opts, channel="push", site=["a"], escalate_at_night=True) == ["p1: silent"]
+    assert go(h, opts=opts, channel="push", site=["b"], escalate_at_night=True)[0] == "night: normal raised to critical"
+    # already critical: nothing to log
+    assert go(h, opts=opts, channel="push", priority="critical", escalate_at_night=True) == ["p1: deliver"]
+
+
+def test_default_if_nobody_there_is_an_option():
+    h = Hass({"zone.a": [], "zone.b": ["person.x"]})
+    assert "p1: away" in go(h, channel="push", site=["a"])
+    out = go(h, opts={"if_nobody_there": "everyone"}, channel="push", site=["a"])
+    assert "nobody at site: sending to whole group" in out
+    # an explicit call value beats the option
+    assert "p1: away" in go(h, opts={"if_nobody_there": "everyone"}, channel="push", site=["a"], if_nobody_there="drop")
+
+
+def test_nearest_fallback_picks_closest_person():
+    class St:
+        def __init__(self, attrs, state=""): self.attributes = attrs; self.state = state
+    states = {"zone.a": St({"persons": [], "latitude": 0, "longitude": 0}),
+              "person.near": St({"latitude": 0.01, "longitude": 0}), "person.far": St({"latitude": 0.5, "longitude": 0}),
+              "person.nogps": St({})}
+    h = types.SimpleNamespace(states=types.SimpleNamespace(get=lambda e: states.get(e)),
+                              services=Services())
+    store = {"groups": {}, "sites": {"a": {"zone": "zone.a", "tz": None}}, "speakers": {},
+             "phones": {k: {"notify_service": k, "groups": ["g"], "start": "00:00:00", "end": "00:00:00", "tz": None,
+                            "person": f"person.{k}"} for k in ("near", "far", "nogps")}}
+    out = asyncio.run(router.async_route(h, store, {"dry_run": True},
+                                         {"message": "m", "target": "g", "site": ["a"], "if_nobody_there": "nearest"}))
+    assert out[0].startswith("nobody at site: sending to nearest (near,")
+    assert "near: deliver" in out and "far: away" in out and "nogps: away" in out
+    # nobody has GPS: falls back to the whole group
+    states["person.near"] = St({}); states["person.far"] = St({})
+    out = asyncio.run(router.async_route(h, store, {"dry_run": True},
+                                         {"message": "m", "target": "g", "site": ["a"], "if_nobody_there": "nearest"}))
+    assert out[0] == "nobody at site: sending to whole group"
+    # voice: nearest is not everyone, so speakers at an empty site stay quiet
+    store["speakers"] = {"notify.sa": {"groups": ["g"], "site": "a"}}
+    out = asyncio.run(router.async_route(h, store, {"dry_run": True},
+                                         {"message": "m", "target": "g", "site": ["a"], "channel": "voice",
+                                          "if_nobody_there": "nearest"}))
+    assert out == ["notify.sa: nobody at site"]
+
+
+def test_presence_minutes_default_is_an_option():
+    from datetime import timedelta
+    now = router.dt_util.utcnow()
+    site = {"zone": "zone.a", "presence_entities": ["binary_sensor.m"]}
+    def hass(age):
+        base = Hass({"zone.a": []}).states
+        return types.SimpleNamespace(states=types.SimpleNamespace(get=lambda e: (
+            State([], "off", now - timedelta(minutes=age)) if e == "binary_sensor.m" else base.get(e))))
+    assert router.site_occupied(hass(20), site)                       # default 30
+    assert not router.site_occupied(hass(20), site, default_minutes=5)
+    assert router.site_occupied(hass(20), {**site, "presence_minutes": 60}, default_minutes=5)  # site wins
+
+
+def test_activity_limits_are_parameters():
+    data = {}
+    for i in range(10):
+        router.record_activity(data, {"message": "x" * 50, "target": "g"}, ["d"], False, f"t{i}", limit=3, max_chars=10)
+    assert len(data["activity"]) == 3 and data["activity"][-1]["ts"] == "t9"
+    assert data["activity"][0]["message"] == "x" * 10
+
+
+def test_fit_activity_respects_count_and_size():
+    entries = [{"ts": str(i), "message": "m" * 100, "decisions": ["d"] * 5} for i in range(40)]
+    assert [e["ts"] for e in router.fit_activity(entries, 3)] == ["39", "38", "37"]
+    small = router.fit_activity(entries, 40, max_bytes=2000)
+    assert 0 < len(small) < 40 and small[0]["ts"] == "39"
+    assert len(router.json.dumps(small, separators=(",", ":"))) <= 2000
+    assert router.fit_activity(entries, 0) == [] and router.fit_activity([], 5) == []
+
+
+def test_defaults_have_one_source():
+    c = sys.modules["nr.const"]
+    assert c.DEFAULTS["phone_quiet_start"] == "22:00:00" and c.DEFAULTS["presence_minutes"] == 30
+    assert router.DEFAULT_QB == {"critical": "deliver", "time_sensitive": "deliver", "normal": "silent"}
+    assert set(c.QB_OPTION) == set(c.PRIORITIES) and c.SUSPEND_MINUTES[-1] == 0

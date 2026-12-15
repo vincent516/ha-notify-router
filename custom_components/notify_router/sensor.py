@@ -7,7 +7,9 @@ from homeassistant.components.sensor import SensorEntity
 from homeassistant.core import callback
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 
-from .const import DEFAULTS, DOMAIN
+from .const import (CONF_ACTIVITY_SHOWN, DEFAULTS, DOMAIN, IF_NOBODY, PLATFORMS,
+                    QUIET_BEHAVIORS, SUSPEND_MINUTES)
+from .router import fit_activity
 
 SIGNAL = "notify_router_updated"
 
@@ -43,11 +45,16 @@ class RouterSensor(SensorEntity):
         # Copies, not the live dicts: the store is mutated in place, and Home
         # Assistant skips a state update when the new attributes compare equal
         # to the old ones (which would then be the same, already-mutated dict).
+        opts = {**DEFAULTS, **self._entry.options}
         return deepcopy({
             "groups": self._data["groups"],
             "phones": self._data["phones"],
             "speakers": self._data["speakers"],
             "sites": self._data["sites"],
-            "activity": list(reversed(self._data.get("activity", [])))[:50],
-            "options": {**DEFAULTS, **self._entry.options},
+            # Newest first, limited by count and by the 16 KB attribute budget.
+            "activity": fit_activity(self._data.get("activity", []), int(opts[CONF_ACTIVITY_SHOWN])),
+            "options": opts,
+            # Single source of truth for the settings page.
+            "constants": {"suspend_minutes": SUSPEND_MINUTES, "platforms": PLATFORMS,
+                          "quiet_behaviors": QUIET_BEHAVIORS, "if_nobody_there": IF_NOBODY},
         })
