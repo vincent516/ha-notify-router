@@ -97,11 +97,34 @@ def person_near(hass: HomeAssistant, person: str | None, sites: list[dict]) -> b
     return any(within_radius(hass, person, s) for s in sites)
 
 
+def phone_trackers(phone: dict) -> list[str]:
+    """The device's own trackers (up to v0.10 a device had a single one)."""
+    return list(phone.get("trackers") or ([phone["tracker"]] if phone.get("tracker") else []))
+
+
+def located_at(st) -> float:
+    """When the tracker located the device, as a timestamp.
+
+    iCloud3 rewrites its state on every poll, so its own last_timestamp says
+    when the location itself is from. Other trackers use the state's age.
+    """
+    try:
+        if ts := float(st.attributes.get("last_timestamp") or 0):
+            return ts
+    except (TypeError, ValueError):
+        pass
+    updated = getattr(st, "last_updated", None)
+    return updated.timestamp() if updated else 0
+
+
 def usable_tracker(hass: HomeAssistant, phone: dict) -> str | None:
-    """The device's own tracker, if it currently reports a location."""
-    ent = phone.get("tracker")
-    st = hass.states.get(ent) if ent else None
-    return ent if st is not None and st.state not in ("unavailable", "unknown") else None
+    """The device's own tracker with the most recent location, if any reports one."""
+    known = []
+    for ent in phone_trackers(phone):
+        st = hass.states.get(ent)
+        if st is not None and st.state not in ("unavailable", "unknown"):
+            known.append((located_at(st), ent))
+    return max(known, key=lambda k: k[0])[1] if known else None
 
 
 def device_near(hass: HomeAssistant, phone: dict, sites: list[dict]) -> bool:
@@ -160,11 +183,14 @@ def location_tz(hass: HomeAssistant, store: dict, phone: dict) -> str | None:
         if valid_tz(site.get("tz")) and (tracker_in_zone(hass, tracker, site["zone"])
                                          or within_radius(hass, tracker, site)):
             return site["tz"]
-    try:
-        return reported_tz(hass, tracker)
-    except Exception:  # noqa: BLE001 - a time zone lookup must never block an alert
-        _LOGGER.exception("Could not read the time zone of %s", tracker)
-        return None
+    # Any of the trackers may belong to the companion app, which reports the zone.
+    for ent in phone_trackers(phone):
+        try:
+            if tz := reported_tz(hass, ent):
+                return tz
+        except Exception:  # noqa: BLE001 - a time zone lookup must never block an alert
+            _LOGGER.exception("Could not read the time zone of %s", ent)
+    return None
 
 
 def voice_suspended(site: dict | None, now: datetime | None = None) -> bool:

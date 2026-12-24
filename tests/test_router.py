@@ -442,3 +442,40 @@ def test_configured_time_zone_is_the_fallback():
     assert _tz_route(away, tz="America/New_York") == ["ipad: deliver"]
     assert _tz_route(_device_hass(("unavailable", {}))) == ["ipad: silent"]
     assert _tz_route(_device_hass(("Home", {})), tracker=None) == ["ipad: silent"]
+
+
+def _two_trackers(app, icloud):
+    h = _device_hass(None)
+    get = h.states.get
+    trk = {"device_tracker.app": app, "device_tracker.icloud": icloud}
+    h.states.get = lambda e: trk.get(e) or get(e)
+    return h
+
+
+def _trk(state, updated, **attrs):
+    return types.SimpleNamespace(state=state, attributes=attrs,
+                                 last_updated=datetime.fromtimestamp(updated, timezone.utc))
+
+
+def test_most_recent_of_several_trackers_is_used():
+    phone = {"trackers": ["device_tracker.app", "device_tracker.icloud"]}
+    use = lambda a, i: router.usable_tracker(_two_trackers(a, i), phone)
+    assert use(_trk("x", 200), _trk("x", 100)) == "device_tracker.app"
+    assert use(_trk("x", 100), _trk("x", 200)) == "device_tracker.icloud"
+    # iCloud3 updated its state later, but with an older location.
+    assert use(_trk("x", 200), _trk("x", 300, last_timestamp=100)) == "device_tracker.app"
+    assert use(_trk("x", 200), _trk("x", 300, last_timestamp="250")) == "device_tracker.icloud"
+    assert use(_trk("unavailable", 900), _trk("x", 100)) == "device_tracker.icloud"
+    assert use(_trk("unknown", 900), None) is None
+    assert router.phone_trackers({"tracker": "device_tracker.old"}) == ["device_tracker.old"]
+    assert router.phone_trackers({"trackers": [], "tracker": None}) == []
+
+
+def test_several_trackers_decide_site_and_time_zone():
+    h = _two_trackers(_trk("Home", 100), _trk("Cabin Place", 200))
+    phone = {"notify_service": "x", "groups": ["g"], "start": "22:00:00", "end": "08:00:00", "tz": None,
+             "trackers": ["device_tracker.app", "device_tracker.icloud"]}
+    store = {"groups": {}, "speakers": {}, "sites": STORE["sites"], "phones": {"p": phone}}
+    route = lambda s: asyncio.run(router.async_route(h, store, {"dry_run": True}, {"message": "m", "target": "g", "site": [s]}))
+    assert route("a") == ["p: away"]
+    assert route("b") == ["p: silent (America/Chicago)"]

@@ -69,8 +69,9 @@ class NotifyRouterPanel extends HTMLElement {
     this._c = c;
     const chips = (l) => (l || []).map((g) => `<span class="chip">${esc(g)}</span>`).join("") || `<span class="sub">none</span>`;
     const fname = (e) => this._hass.states[e]?.attributes.friendly_name || e;
+    const trks = (p) => p.trackers || (p.tracker ? [p.tracker] : []);
     const phoneRows = Object.entries(c.phones).map(([k, p]) => `<tr><td>${esc(p.name)}<div class="sub" style="margin:0">${esc(k)} &middot; ${esc(p.platform || "ios")}</div></td><td>${chips(p.groups)}</td>
-      <td>${p.start === p.end ? "off" : esc(p.start.slice(0, 5)) + " - " + esc(p.end.slice(0, 5))}</td><td>${p.tracker ? `Follows device<div class="sub" style="margin:0">otherwise ${esc(p.tz || "HA zone")}</div>` : esc(p.tz || "HA zone")}</td><td>${p.tracker ? `${esc(fname(p.tracker))}<div class="sub" style="margin:0">device location</div>` : p.person ? `${esc(fname(p.person))}<div class="sub" style="margin:0">person's location</div>` : ""}</td>
+      <td>${p.start === p.end ? "off" : esc(p.start.slice(0, 5)) + " - " + esc(p.end.slice(0, 5))}</td><td>${trks(p).length ? `Follows device<div class="sub" style="margin:0">otherwise ${esc(p.tz || "HA zone")}</div>` : esc(p.tz || "HA zone")}</td><td>${trks(p).length ? `${trks(p).map((e) => `${esc(fname(e))}<div class="sub" style="margin:0">${esc(e)}</div>`).join("")}<div class="sub" style="margin:0">device location</div>` : p.person ? `${esc(fname(p.person))}<div class="sub" style="margin:0">person's location</div>` : ""}</td>
       <td><button class="t" data-act="edit-phone" data-key="${esc(k)}">Edit</button><button class="t d" data-act="del-phone" data-key="${esc(k)}">Remove</button></td></tr>`).join("");
     const spRows = Object.entries(c.speakers).map(([k, s]) => `<tr><td>${esc(this._hass.states[k]?.attributes.friendly_name || k)}<div class="sub" style="margin:0">${esc(k)}</div></td><td>${chips(s.groups)}</td><td>${esc(s.site ? (c.sites[s.site]?.name || s.site) : "none")}</td>
       <td><button class="t" data-act="edit-speaker" data-key="${esc(k)}">Edit</button><button class="t d" data-act="del-speaker" data-key="${esc(k)}">Remove</button></td></tr>`).join("");
@@ -225,7 +226,7 @@ class NotifyRouterPanel extends HTMLElement {
       }, "Remove");
     }
     if (act === "add-phone" || act === "edit-phone") {
-      const p = act === "edit-phone" ? c.phones[key] : { notify_service: "", name: "", groups: [], start: c.options.phone_quiet_start, end: c.options.phone_quiet_end, tz: "", person: "", tracker: "", platform: "ios" };
+      const p = act === "edit-phone" ? c.phones[key] : { notify_service: "", name: "", groups: [], start: c.options.phone_quiet_start, end: c.options.phone_quiet_end, tz: "", person: "", trackers: [], platform: "ios" };
       const svcs = Object.keys(h.services.notify || {}).filter((s) => s.startsWith("mobile_app_") && (act === "edit-phone" || !(s in c.phones))).sort();
       const persons = Object.keys(h.states).filter((e) => e.startsWith("person."));
       return this._open(act === "add-phone" ? "Add mobile device" : "Edit mobile device", `
@@ -237,9 +238,9 @@ class NotifyRouterPanel extends HTMLElement {
         <label>Time zone (used when the device's location does not give one)</label>${this._tzSelect("tz", p.tz, "Home Assistant's time zone")}
         <label>Platform</label><select name="platform">${((c.constants || {}).platforms || ["ios", "android", "other"]).map((x) => `<option ${x === (p.platform || "ios") ? "selected" : ""}>${x}</option>`).join("")}</select>
         <p class="sub">ios: interruption levels and critical sound. android: high priority and notification channels. other: plain notification.</p>
-        <label>Device tracker (this device's own location)</label>
-        ${this._picker("trk", Object.keys(h.states).filter((e) => e.startsWith("device_tracker.")).sort().map((e) => ({ id: e, label: h.states[e].attributes.friendly_name || e })), [p.tracker], false)}
-        <p class="sub">Site alerts go to this device when the device itself is at the site. Its quiet hours use the time zone where it is.</p>
+        <label>Device trackers (this device's own location)</label>
+        ${this._picker("trk", Object.keys(h.states).filter((e) => e.startsWith("device_tracker.")).sort().map((e) => ({ id: e, label: h.states[e].attributes.friendly_name || e })), p.trackers || [p.tracker], true)}
+        <p class="sub">Add more than one, for example the mobile app and iCloud3, and the most recent location is used. Site alerts go to this device when the device itself is at the site. Its quiet hours use the time zone where it is.</p>
         <label>Person (used when there is no device location)</label><select name="person"><option value="">none</option>${persons.map((e) => `<option value="${esc(e)}" ${e === p.person ? "selected" : ""}>${esc(h.states[e].attributes.friendly_name || e)}</option>`).join("")}</select>`,
         async (f) => {
           const svc = act === "edit-phone" ? key : this._pickerValue(f, "svc");
@@ -248,9 +249,9 @@ class NotifyRouterPanel extends HTMLElement {
           const groups = this._groupsValue(f);
           if (!groups) throw new Error("Choose at least one group");
           const tracker = this._pickerValue(f, "trk");
-          if (!tracker && f.querySelector('.pk[data-pk="trk"] .pki').value.trim()) throw new Error("Pick a device tracker from the list, or leave it blank");
+          if (f.querySelector('.pk[data-pk="trk"] .pki').value.trim()) throw new Error("Pick a device tracker from the list, or leave the box blank");
           await this._svc("save_phone", { notify_service: svc, name: f.elements.name.value || svc, groups, quiet_start: f.elements.start.value + ":00",
-            quiet_end: f.elements.end.value + ":00", time_zone: f.elements.tz.value, platform: f.elements.platform.value, ...(tracker ? { tracker } : {}), ...(f.elements.person.value ? { person: f.elements.person.value } : {}) });
+            quiet_end: f.elements.end.value + ":00", time_zone: f.elements.tz.value, platform: f.elements.platform.value, tracker, ...(f.elements.person.value ? { person: f.elements.person.value } : {}) });
         });
     }
     if (act === "add-speaker" || act === "edit-speaker") {

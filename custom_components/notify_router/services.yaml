@@ -20,7 +20,7 @@ save_phone:
     quiet_end: {selector: {time: {}}}
     platform: {default: ios, description: "ios uses interruption levels, android uses priority and channels, other adds nothing", selector: {select: {options: [ios, android, other]}}}
     time_zone: {description: "Used when the device's location does not give a time zone. IANA zone, blank = Home Assistant zone", selector: {text: {}}}
-    tracker: {description: "This device's own device tracker. Site alerts follow the device's location.", selector: {entity: {domain: device_tracker}}}
+    tracker: {description: "This device's own device trackers, for example the mobile app and iCloud3. Site alerts follow the most recent location.", selector: {entity: {domain: device_tracker, multiple: true}}}
     person: {description: "Person used for site filtering when the device has no tracker or its location is unavailable", selector: {entity: {domain: person}}}
 remove_phone:
   fields:

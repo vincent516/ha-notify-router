@@ -27,7 +27,7 @@ from .router import async_route, record_activity
 SIGNAL = "notify_router_updated"
 PLATFORMS = ["sensor"]
 PANEL_URL = "notify-router"
-VERSION = "0.10.0"
+VERSION = "0.11.0"
 
 
 def _time(v):
@@ -132,7 +132,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             "notify_service": svc, "name": d.get("name") or svc, "groups": groups,
             "start": d.get("quiet_start") or o[CONF_PHONE_START], "end": d.get("quiet_end") or o[CONF_PHONE_END],
             "tz": d.get("time_zone") or None, "person": d.get("person"),
-            "tracker": d.get("tracker") or None, "platform": platform}
+            "trackers": cv.ensure_list(d.get("tracker") or []), "platform": platform}
         await save()
 
     async def remove_phone(call: ServiceCall):
