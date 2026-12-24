@@ -157,10 +157,13 @@ class NotifyRouterPanel extends HTMLElement {
   // Time zone cell: what the device's location gives right now, and the default behind it.
   _tzCell(key, p) {
     const z = (this._tz || {})[key], small = (t) => `<div class="sub" style="margin:0">${t}</div>`;
-    const def = small(`Default: ${esc(z?.default || p.tz || "Home Assistant's")}`);
-    if (!z) return `Checking...${def}`;
-    const how = { site: "it is at a site", app: "reported by its app", lookup: "looked up online" }[z.source];
-    return z.detected ? `<b>${esc(z.detected)}</b>${small(`Detected: ${how}`)}${def}` : `<b>${esc(z.default)}</b>${small("Not detected, using the default")}${def}`;
+    const line = (l, v, on) => `<div style="white-space:nowrap"><span style="color:var(--secondary-text-color);font-size:12px">${l}:</span> ${on ? `<b>${esc(v)}</b>` : esc(v)}</div>`;
+    const def = z?.default || p.tz || "Home Assistant's";
+    if (!z) return line("Detected", "checking...") + line("Default", def);
+    if (!z.detected) return line("Detected", "none") + line("Default", def, true) + small("Using the default");
+    const at = Object.values(this._c.sites).find((s) => s.tz === z.detected && (p.trackers || [p.tracker]).some((e) => (this._hass.states[e]?.attributes.in_zones || []).includes(s.zone)));
+    const how = { site: at ? `Device is in ${esc(at.name)}` : "Device is near one of your sites", app: "Reported by the device's app", lookup: "Looked up from its location" }[z.source];
+    return line("Detected", z.detected, true) + line("Default", def) + small(how);
   }
   // Refreshed when the settings change or a device moves, and at least every minute while the page is open.
   _loadTz(c) {
