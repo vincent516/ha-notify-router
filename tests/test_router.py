@@ -350,3 +350,48 @@ def test_title_is_only_sent_when_given():
     assert "title" not in sent()
     assert "title" not in sent(title=None)
     assert sent(title="T")["title"] == "T"
+
+
+def _device_hass(ipad, person_zone="zone.a"):
+    class St:
+        def __init__(self, state="", **attrs):
+            self.state, self.attributes = state, attrs
+    states = {"zone.a": St(persons=["person.x"] if person_zone == "zone.a" else [], friendly_name="Home",
+                           latitude=0, longitude=0),
+              "zone.b": St(persons=["person.x"] if person_zone == "zone.b" else [], friendly_name="Cabin Place",
+                           latitude=10, longitude=0),
+              "person.x": St("home", latitude=0, longitude=0)}
+    if ipad:
+        states["device_tracker.ipad"] = St(*ipad[:1], **ipad[1])
+    h = types.SimpleNamespace(states=types.SimpleNamespace(get=states.get), services=Services())
+    return h
+
+
+def _device_route(h, site, sites=None, **call):
+    phone = {"notify_service": "x", "groups": ["g"], "start": "00:00:00", "end": "00:00:00", "tz": None, "person": "person.x"}
+    store = {"groups": {}, "speakers": {}, "sites": sites or STORE["sites"],
+             "phones": {"phone": phone, "ipad": {**phone, "tracker": "device_tracker.ipad"}}}
+    return asyncio.run(router.async_route(h, store, {"dry_run": True},
+                                          {"message": "m", "target": "g", "site": [site], **call}))
+
+
+def test_site_alerts_follow_the_device_not_its_person():
+    for ipad in (("Cabin Place", {}), ("x", {"in_zones": ["zone.b"]}), ("not_home", {"zone": "b"})):
+        h = _device_hass(ipad)
+        assert _device_route(h, "a") == ["phone: deliver", "ipad: away"]
+        assert _device_route(h, "b") == ["phone: away", "ipad: deliver"]
+
+
+def test_device_without_location_follows_its_person():
+    for ipad in (None, ("unavailable", {}), ("unknown", {})):
+        assert _device_route(_device_hass(ipad), "a") == ["phone: deliver", "ipad: deliver"]
+        assert _device_route(_device_hass(ipad), "b") == ["phone: away", "ipad: away"]
+
+
+def test_radius_and_nearest_use_the_device_location():
+    h = _device_hass(("not_home", {"latitude": 10.005, "longitude": 0}))  # ~560 m from zone.b
+    assert _device_route(h, "b") == ["phone: away", "ipad: away"]
+    sites = {"b": {"zone": "zone.b", "tz": None, "notify_radius_m": 1000}}
+    assert _device_route(h, "b", sites) == ["phone: away", "ipad: deliver"]
+    out = _device_route(h, "b", if_nobody_there="nearest")
+    assert out[0].startswith("nobody at site: sending to nearest (ipad,") and "phone: away" in out

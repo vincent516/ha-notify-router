@@ -67,12 +67,12 @@ def distance_m(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
     return 2 * 6371000 * math.asin(math.sqrt(a))
 
 
-def person_within_radius(hass: HomeAssistant, person: str, site: dict) -> bool:
-    """True if the person is within the site's notify radius of its zone center."""
+def within_radius(hass: HomeAssistant, entity: str, site: dict) -> bool:
+    """True if the person or device tracker is within the site's notify radius of its zone center."""
     radius = site.get("notify_radius_m")
     if not radius:
         return False
-    pst, zst = hass.states.get(person), hass.states.get(site["zone"])
+    pst, zst = hass.states.get(entity), hass.states.get(site["zone"])
     if pst is None or zst is None:
         return False
     try:
@@ -93,7 +93,29 @@ def person_near(hass: HomeAssistant, person: str | None, sites: list[dict]) -> b
         return True
     if any(person in p for p in known):
         return True
-    return any(person_within_radius(hass, person, s) for s in sites)
+    return any(within_radius(hass, person, s) for s in sites)
+
+
+def usable_tracker(hass: HomeAssistant, phone: dict) -> str | None:
+    """The device's own tracker, if it currently reports a location."""
+    ent = phone.get("tracker")
+    st = hass.states.get(ent) if ent else None
+    return ent if st is not None and st.state not in ("unavailable", "unknown") else None
+
+
+def device_near(hass: HomeAssistant, phone: dict, sites: list[dict]) -> bool:
+    """True if no filter applies, or the device is at a site or within its notify radius.
+
+    Uses the device's own tracker, so a tablet left elsewhere does not follow its
+    owner. Without a usable tracker it follows the assigned person.
+    """
+    tracker = usable_tracker(hass, phone)
+    if not sites or not tracker:
+        return person_near(hass, phone.get("person"), sites)
+    known = [s for s in sites if hass.states.get(s["zone"]) is not None]
+    if not known:
+        return True
+    return any(tracker_in_zone(hass, tracker, s["zone"]) or within_radius(hass, tracker, s) for s in known)
 
 
 def voice_suspended(site: dict | None, now: datetime | None = None) -> bool:
@@ -130,23 +152,23 @@ def sensor_presence(hass: HomeAssistant, site: dict, now: datetime | None = None
     return False
 
 
-def device_presence(hass: HomeAssistant, site: dict) -> bool:
-    """True if a device tracker (mobile app, iCloud3, ...) is in the site's zone."""
-    trackers = site.get("presence_devices") or []
-    if not trackers:
+def tracker_in_zone(hass: HomeAssistant, tracker: str, zone: str) -> bool:
+    """True if a device tracker (mobile app, iCloud3, ...) is in the zone."""
+    st = hass.states.get(tracker)
+    if st is None:
         return False
-    zone = site["zone"]
+    if zone in (st.attributes.get("in_zones") or []):
+        return True
     names = {zone.split(".", 1)[-1].lower()}
     zst = hass.states.get(zone)
     if zst is not None and zst.attributes.get("friendly_name"):
         names.add(str(zst.attributes["friendly_name"]).lower())
-    for ent in trackers:
-        st = hass.states.get(ent)
-        if st is None:
-            continue
-        if str(st.state).lower() in names or str(st.attributes.get("zone", "")).lower() in names:
-            return True
-    return False
+    return str(st.state).lower() in names or str(st.attributes.get("zone", "")).lower() in names
+
+
+def device_presence(hass: HomeAssistant, site: dict) -> bool:
+    """True if any of the site's presence devices is in its zone."""
+    return any(tracker_in_zone(hass, t, site["zone"]) for t in site.get("presence_devices") or [])
 
 
 def site_occupied(hass: HomeAssistant, site: dict,
@@ -159,11 +181,11 @@ def site_occupied(hass: HomeAssistant, site: dict,
 
 
 def nearest_member(hass: HomeAssistant, members: dict, sites: list[dict]) -> tuple[str, float] | None:
-    """The (key, meters) of the member whose person is closest to any of the sites' zones."""
+    """The (key, meters) of the member whose device (or person) is closest to any of the sites' zones."""
     best: tuple[str, float] | None = None
     for key, ph in members.items():
-        person = ph.get("person")
-        pst = hass.states.get(person) if person else None
+        ent = usable_tracker(hass, ph) or ph.get("person")
+        pst = hass.states.get(ent) if ent else None
         if pst is None:
             continue
         for site in sites:
@@ -248,7 +270,7 @@ async def async_route(hass: HomeAssistant, store: dict, opts: dict, call: dict) 
 
     if ch in ("push", "both"):
         members = {k: p for k, p in store["phones"].items() if gid in p.get("groups", [])}
-        near = {k: person_near(hass, p.get("person"), sites) for k, p in members.items()}
+        near = {k: device_near(hass, p, sites) for k, p in members.items()}
         if sites and members and not any(near.values()) and fallback in ("everyone", "nearest"):
             pick = nearest_member(hass, members, sites) if fallback == "nearest" else None
             if pick:

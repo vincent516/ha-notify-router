@@ -32,7 +32,7 @@ save_group / remove_group / save_site / remove_site` (all have forms under Devel
 on a dashboard as buttons.
 
 ## Status
-v0.8: configurable quiet behavior, per-site voice hours, iOS/Android payloads, night escalation. Early release; please report issues.
+v0.9: site alerts follow each device's own location. v0.8: configurable quiet behavior, per-site voice hours, iOS/Android payloads, night escalation. Early release; please report issues.
 
 ## Settings page
 The integration adds a **Notification Router** entry to the sidebar (admins only) with a recent-activity log, forms for mobile devices and
@@ -45,14 +45,20 @@ Voice announcements can be paused per site from the settings page (Sites → Sus
 
 ## Extra presence sensors
 
-A site normally counts as occupied when a tracked person is in its zone. Add motion, occupancy or door `binary_sensor`s to a site (Sites → Edit) and it also counts as occupied while any of them is on, or changed within the last N minutes (default 30). This covers guests without a tracked phone. It affects speakers only; phones still follow their person.
+A site normally counts as occupied when a tracked person is in its zone. Add motion, occupancy or door `binary_sensor`s to a site (Sites → Edit) and it also counts as occupied while any of them is on, or changed within the last N minutes (default 30). This covers guests without a tracked phone. It affects speakers only; phones follow their own location (see below).
 
 
 Sites can also count mobile devices as presence: add `device_tracker` entities (mobile app or iCloud3) under Sites → Edit → Mobile devices that count as presence. The site is occupied while any of them is in the site's zone. Device and entity pickers on the settings page filter as you type.
 
+## Device location
+
+Give each mobile device its own `device_tracker` (Mobile devices → Edit → Device tracker) and site alerts follow the
+device, not its owner: a tablet left at the cabin gets the cabin's alerts while its owner's phone gets the ones from home.
+Without a tracker, or while the tracker is unavailable, the device follows its assigned person.
+
 ## Notify radius
 
-A site's push notifications go to people inside its zone. Set a **notify radius** on the site (in miles, measured from the zone center) and people within that distance also receive them, without enlarging the zone itself. It applies to mobile devices only; speakers still require someone inside the zone.
+A site's push notifications go to devices inside its zone. Set a **notify radius** on the site (in miles, measured from the zone center) and devices within that distance also receive them, without enlarging the zone itself. It applies to mobile devices only; speakers still require someone inside the zone.
 
 ## Options (v0.8)
 
