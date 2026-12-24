@@ -13,7 +13,8 @@ from homeassistant.util import dt as dt_util
 from .const import (ANDROID_CRITICAL_CHANNEL, ANDROID_QUIET_CHANNEL, CONF_ACTIVITY_CHARS,
                     CONF_ACTIVITY_LIMIT, CONF_DRY_RUN, CONF_IF_NOBODY, CONF_NIGHT_END,
                     CONF_NIGHT_START, CONF_PRESENCE_MINUTES, CONF_QB_NORMAL, CONF_QUIET_ENABLED, CONF_VOICE_END,
-                    CONF_VOICE_START, DEFAULT_PLATFORM, DEFAULTS, MAX_ATTRIBUTE_BYTES, QB_OPTION)
+                    CONF_VOICE_START, DEFAULT_PLATFORM, DEFAULTS, MAX_ATTRIBUTE_BYTES, QB_OPTION,
+                    TIME_ZONE_ATTRIBUTES)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -116,6 +117,54 @@ def device_near(hass: HomeAssistant, phone: dict, sites: list[dict]) -> bool:
     if not known:
         return True
     return any(tracker_in_zone(hass, tracker, s["zone"]) or within_radius(hass, tracker, s) for s in known)
+
+
+def valid_tz(name) -> str | None:
+    """The name if it is a time zone this system knows."""
+    try:
+        return name if name and ZoneInfo(str(name)) else None
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def reported_tz(hass: HomeAssistant, tracker: str) -> str | None:
+    """The time zone reported by the companion app on the tracker's device.
+
+    iOS: the Geocoded Location sensor. Android: the Current Time Zone sensor.
+    """
+    from homeassistant.helpers import entity_registry as er
+
+    reg = er.async_get(hass)
+    entry = reg.async_get(tracker)
+    if entry is None or not entry.device_id:
+        return None
+    for ent in er.async_entries_for_device(reg, entry.device_id):
+        st = hass.states.get(ent.entity_id) if ent.domain == "sensor" else None
+        if st is None or st.state in ("unavailable", "unknown"):
+            continue
+        for attr in TIME_ZONE_ATTRIBUTES:
+            if tz := valid_tz(st.attributes.get(attr)):
+                return tz
+    return None
+
+
+def location_tz(hass: HomeAssistant, store: dict, phone: dict) -> str | None:
+    """The time zone where the device is, or None if that is not known.
+
+    The site the device is at wins, then what the device itself reports.
+    """
+    tracker = usable_tracker(hass, phone)
+    if not tracker:
+        return None
+    for site in store.get("sites", {}).values():
+        if valid_tz(site.get("tz")) and (tracker_in_zone(hass, tracker, site["zone"])
+                                         or within_radius(hass, tracker, site)):
+            return site["tz"]
+    try:
+        return reported_tz(hass, tracker)
+    except Exception:  # noqa: BLE001 - a time zone lookup must never block an alert
+        _LOGGER.exception("Could not read the time zone of %s", tracker)
+        return None
 
 
 def voice_suspended(site: dict | None, now: datetime | None = None) -> bool:
@@ -283,16 +332,19 @@ async def async_route(hass: HomeAssistant, store: dict, opts: dict, call: dict) 
             if not near[key]:
                 log.append(f"{key}: away")
                 continue
-            now = local_now(ph.get("tz")).time()
+            # Quiet hours follow the device; its configured zone is the fallback.
+            device_tz = location_tz(hass, store, ph)
+            now = local_now(device_tz or ph.get("tz")).time()
+            where = f" ({device_tz})" if device_tz else ""
             quiet = opts[CONF_QUIET_ENABLED] and in_window(now, _t(ph["start"]), _t(ph["end"]))
             mode = qb if quiet else "deliver"
             if mode == "drop":
-                log.append(f"{key}: dropped (quiet)")
+                log.append(f"{key}: dropped (quiet){where}")
                 continue
             data = {**push_data(ph.get("platform"), mode, prio), **(call.get("data") or {})}
             if call.get("tag"):
                 data["tag"] = call["tag"]
-            log.append(f"{key}: {mode}")
+            log.append(f"{key}: {mode}{where}")
             if not dry:
                 payload = {"message": call["message"], "data": data}
                 # Notify actions reject title: None, so only send a title that was given.

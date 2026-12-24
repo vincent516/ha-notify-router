@@ -32,7 +32,7 @@ save_group / remove_group / save_site / remove_site` (all have forms under Devel
 on a dashboard as buttons.
 
 ## Status
-v0.9: site alerts follow each device's own location. v0.8: configurable quiet behavior, per-site voice hours, iOS/Android payloads, night escalation. Early release; please report issues.
+v0.10: quiet hours use the time zone where the device is. v0.9: site alerts follow each device's own location. v0.8: configurable quiet behavior, per-site voice hours, iOS/Android payloads, night escalation. Early release; please report issues.
 
 ## Settings page
 The integration adds a **Notification Router** entry to the sidebar (admins only) with a recent-activity log, forms for mobile devices and
@@ -55,6 +55,12 @@ Sites can also count mobile devices as presence: add `device_tracker` entities (
 Give each mobile device its own `device_tracker` (Mobile devices → Edit → Device tracker) and site alerts follow the
 device, not its owner: a tablet left at the cabin gets the cabin's alerts while its owner's phone gets the ones from home.
 Without a tracker, or while the tracker is unavailable, the device follows its assigned person.
+
+### Time zone
+
+A device with a tracker also has its quiet hours in the time zone where it is. That is the time zone of the site it is at,
+otherwise the one its companion app reports: the *Geocoded Location* sensor on iOS, or *Current Time Zone* on Android
+(enable it if it is disabled). If neither is known, the time zone set on the device is used.
 
 ## Notify radius
 

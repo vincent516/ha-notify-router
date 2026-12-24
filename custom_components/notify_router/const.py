@@ -68,3 +68,6 @@ ANDROID_CRITICAL_CHANNEL = "alarm_stream"
 
 # Home Assistant stores at most 16 KB of state attributes; keep the status sensor under it.
 MAX_ATTRIBUTE_BYTES = 15000
+
+# Attributes in which the companion apps report the device's IANA time zone (iOS, Android).
+TIME_ZONE_ATTRIBUTES = ("Time Zone", "time_zone_id")

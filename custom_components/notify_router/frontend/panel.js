@@ -70,7 +70,7 @@ class NotifyRouterPanel extends HTMLElement {
     const chips = (l) => (l || []).map((g) => `<span class="chip">${esc(g)}</span>`).join("") || `<span class="sub">none</span>`;
     const fname = (e) => this._hass.states[e]?.attributes.friendly_name || e;
     const phoneRows = Object.entries(c.phones).map(([k, p]) => `<tr><td>${esc(p.name)}<div class="sub" style="margin:0">${esc(k)} &middot; ${esc(p.platform || "ios")}</div></td><td>${chips(p.groups)}</td>
-      <td>${p.start === p.end ? "off" : esc(p.start.slice(0, 5)) + " - " + esc(p.end.slice(0, 5))}</td><td>${esc(p.tz || "HA zone")}</td><td>${p.tracker ? `${esc(fname(p.tracker))}<div class="sub" style="margin:0">device location</div>` : p.person ? `${esc(fname(p.person))}<div class="sub" style="margin:0">person's location</div>` : ""}</td>
+      <td>${p.start === p.end ? "off" : esc(p.start.slice(0, 5)) + " - " + esc(p.end.slice(0, 5))}</td><td>${p.tracker ? `Follows device<div class="sub" style="margin:0">otherwise ${esc(p.tz || "HA zone")}</div>` : esc(p.tz || "HA zone")}</td><td>${p.tracker ? `${esc(fname(p.tracker))}<div class="sub" style="margin:0">device location</div>` : p.person ? `${esc(fname(p.person))}<div class="sub" style="margin:0">person's location</div>` : ""}</td>
       <td><button class="t" data-act="edit-phone" data-key="${esc(k)}">Edit</button><button class="t d" data-act="del-phone" data-key="${esc(k)}">Remove</button></td></tr>`).join("");
     const spRows = Object.entries(c.speakers).map(([k, s]) => `<tr><td>${esc(this._hass.states[k]?.attributes.friendly_name || k)}<div class="sub" style="margin:0">${esc(k)}</div></td><td>${chips(s.groups)}</td><td>${esc(s.site ? (c.sites[s.site]?.name || s.site) : "none")}</td>
       <td><button class="t" data-act="edit-speaker" data-key="${esc(k)}">Edit</button><button class="t d" data-act="del-speaker" data-key="${esc(k)}">Remove</button></td></tr>`).join("");
@@ -234,12 +234,12 @@ class NotifyRouterPanel extends HTMLElement {
         ${this._groupBoxes(p.groups)}
         <div class="row"><div><label>Quiet from</label><input type="time" name="start" value="${esc(p.start.slice(0, 5))}"></div><div><label>Quiet until</label><input type="time" name="end" value="${esc(p.end.slice(0, 5))}"></div></div>
         <p class="sub">Same start and end turns quiet hours off.</p>
-        <label>Time zone</label>${this._tzSelect("tz", p.tz, "Home Assistant's time zone")}
+        <label>Time zone (used when the device's location does not give one)</label>${this._tzSelect("tz", p.tz, "Home Assistant's time zone")}
         <label>Platform</label><select name="platform">${((c.constants || {}).platforms || ["ios", "android", "other"]).map((x) => `<option ${x === (p.platform || "ios") ? "selected" : ""}>${x}</option>`).join("")}</select>
         <p class="sub">ios: interruption levels and critical sound. android: high priority and notification channels. other: plain notification.</p>
         <label>Device tracker (this device's own location)</label>
         ${this._picker("trk", Object.keys(h.states).filter((e) => e.startsWith("device_tracker.")).sort().map((e) => ({ id: e, label: h.states[e].attributes.friendly_name || e })), [p.tracker], false)}
-        <p class="sub">Site alerts go to this device when the device itself is at the site.</p>
+        <p class="sub">Site alerts go to this device when the device itself is at the site. Its quiet hours use the time zone where it is.</p>
         <label>Person (used when there is no device location)</label><select name="person"><option value="">none</option>${persons.map((e) => `<option value="${esc(e)}" ${e === p.person ? "selected" : ""}>${esc(h.states[e].attributes.friendly_name || e)}</option>`).join("")}</select>`,
         async (f) => {
           const svc = act === "edit-phone" ? key : this._pickerValue(f, "svc");

@@ -379,7 +379,7 @@ def test_site_alerts_follow_the_device_not_its_person():
     for ipad in (("Cabin Place", {}), ("x", {"in_zones": ["zone.b"]}), ("not_home", {"zone": "b"})):
         h = _device_hass(ipad)
         assert _device_route(h, "a") == ["phone: deliver", "ipad: away"]
-        assert _device_route(h, "b") == ["phone: away", "ipad: deliver"]
+        assert _device_route(h, "b") == ["phone: away", "ipad: deliver (America/Chicago)"]
 
 
 def test_device_without_location_follows_its_person():
@@ -395,3 +395,50 @@ def test_radius_and_nearest_use_the_device_location():
     assert _device_route(h, "b", sites) == ["phone: away", "ipad: deliver"]
     out = _device_route(h, "b", if_nobody_there="nearest")
     assert out[0].startswith("nobody at site: sending to nearest (ipad,") and "phone: away" in out
+
+
+def _registry(monkeypatch, sensors):
+    """Stub the entity registry: the tracker's device also owns these sensors."""
+    er = types.ModuleType("homeassistant.helpers.entity_registry")
+    ents = [types.SimpleNamespace(entity_id=e, domain="sensor", device_id="d") for e in sensors]
+    trk = types.SimpleNamespace(entity_id="device_tracker.ipad", domain="device_tracker", device_id="d")
+    er.async_get = lambda hass: types.SimpleNamespace(async_get=lambda e: trk if e == trk.entity_id else None)
+    er.async_entries_for_device = lambda reg, d: [trk, *ents]
+    helpers = types.ModuleType("homeassistant.helpers"); helpers.entity_registry = er
+    monkeypatch.setitem(sys.modules, "homeassistant.helpers", helpers)
+    monkeypatch.setitem(sys.modules, "homeassistant.helpers.entity_registry", er)
+
+
+def _tz_route(h, tz="America/Chicago", tracker="device_tracker.ipad", sites=None):
+    store = {"groups": {}, "speakers": {}, "sites": sites or STORE["sites"], "phones": {"ipad": {
+        "notify_service": "x", "groups": ["g"], "start": "22:00:00", "end": "08:00:00", "tz": tz, "tracker": tracker}}}
+    return asyncio.run(router.async_route(h, store, {"dry_run": True}, {"message": "m", "target": "g"}))
+
+
+# The clock is stubbed at 07:00 Chicago (quiet) and 08:00 New York (not quiet).
+def test_quiet_hours_use_the_time_zone_of_the_site_the_device_is_at():
+    assert _tz_route(_device_hass(("Home", {}))) == ["ipad: deliver (America/New_York)"]
+    assert _tz_route(_device_hass(("Cabin Place", {})), tz="America/New_York") == ["ipad: silent (America/Chicago)"]
+
+
+def test_quiet_hours_use_the_time_zone_the_device_reports(monkeypatch):
+    for attr in ("Time Zone", "time_zone_id"):
+        h = _device_hass(("not_home", {"latitude": 50, "longitude": 50}))
+        get = h.states.get
+        sensor = types.SimpleNamespace(state="somewhere", attributes={attr: "America/New_York"})
+        h.states.get = lambda e, get=get, s=sensor: s if e == "sensor.geo" else get(e)
+        _registry(monkeypatch, ["sensor.disabled", "sensor.geo"])
+        assert _tz_route(h) == ["ipad: deliver (America/New_York)"]
+        sensor.attributes = {attr: "Not/AZone"}
+        assert _tz_route(h) == ["ipad: silent"]
+        sensor.attributes, sensor.state = {attr: "America/New_York"}, "unavailable"
+        assert _tz_route(h) == ["ipad: silent"]
+
+
+def test_configured_time_zone_is_the_fallback():
+    away = _device_hass(("not_home", {}))
+    # No registry here: the lookup fails, and the alert must still go out.
+    assert _tz_route(away) == ["ipad: silent"]
+    assert _tz_route(away, tz="America/New_York") == ["ipad: deliver"]
+    assert _tz_route(_device_hass(("unavailable", {}))) == ["ipad: silent"]
+    assert _tz_route(_device_hass(("Home", {})), tracker=None) == ["ipad: silent"]
