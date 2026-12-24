@@ -272,10 +272,12 @@ async def async_route(hass: HomeAssistant, store: dict, opts: dict, call: dict) 
                 data["tag"] = call["tag"]
             log.append(f"{key}: {mode}")
             if not dry:
+                payload = {"message": call["message"], "data": data}
+                # Notify actions reject title: None, so only send a title that was given.
+                if call.get("title"):
+                    payload["title"] = call["title"]
                 await hass.services.async_call(
-                    "notify", ph["notify_service"],
-                    {"title": call.get("title"), "message": call["message"], "data": data},
-                    blocking=False)
+                    "notify", ph["notify_service"], payload, blocking=False)
 
     if ch in ("voice", "both"):
         speak_to: list[str] = []

@@ -340,3 +340,13 @@ def test_defaults_have_one_source():
     assert c.DEFAULTS["phone_quiet_start"] == "22:00:00" and c.DEFAULTS["presence_minutes"] == 30
     assert router.DEFAULT_QB == {"critical": "deliver", "time_sensitive": "deliver", "normal": "silent"}
     assert set(c.QB_OPTION) == set(c.PRIORITIES) and c.SUSPEND_MINUTES[-1] == 0
+
+
+def test_title_is_only_sent_when_given():
+    def sent(**call):
+        h = Hass({"zone.a": ["person.x"]})
+        asyncio.run(router.async_route(h, STORE, {}, {"message": "m", "target": "g", "channel": "push", **call}))
+        return h.services.calls[0][0][2]
+    assert "title" not in sent()
+    assert "title" not in sent(title=None)
+    assert sent(title="T")["title"] == "T"

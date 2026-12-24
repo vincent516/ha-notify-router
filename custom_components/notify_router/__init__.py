@@ -27,7 +27,7 @@ from .router import async_route, record_activity
 SIGNAL = "notify_router_updated"
 PLATFORMS = ["sensor"]
 PANEL_URL = "notify-router"
-VERSION = "0.8.0"
+VERSION = "0.8.1"
 
 
 def _time(v):
