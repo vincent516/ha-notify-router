@@ -21,7 +21,7 @@ for n, m in {"homeassistant": ha, "homeassistant.core": core, "homeassistant.uti
 
 root = Path(__file__).parent.parent / "custom_components" / "notify_router"
 pkg = types.ModuleType("nr"); pkg.__path__ = [str(root)]; sys.modules["nr"] = pkg
-for name in ("const", "router"):
+for name in ("const", "tz_lookup", "router"):
     spec = importlib.util.spec_from_file_location(f"nr.{name}", root / f"{name}.py")
     mod = importlib.util.module_from_spec(spec); sys.modules[f"nr.{name}"] = mod
     spec.loader.exec_module(mod)
@@ -479,3 +479,39 @@ def test_several_trackers_decide_site_and_time_zone():
     route = lambda s: asyncio.run(router.async_route(h, store, {"dry_run": True}, {"message": "m", "target": "g", "site": [s]}))
     assert route("a") == ["p: away"]
     assert route("b") == ["p: silent (America/Chicago)"]
+
+
+def _lookup_route(monkeypatch, answer, lookup=True, tracker=("not_home", {"latitude": 39.768, "longitude": -86.158}), **call):
+    asked = []
+    async def fetch(hass, lat, lon):
+        asked.append((lat, lon)); return answer
+    monkeypatch.setattr(router, "async_fetch_tz", fetch)
+    store = {"groups": {}, "speakers": {}, "sites": STORE["sites"], "phones": {"ipad": {
+        "notify_service": "x", "groups": ["g"], "start": "22:00:00", "end": "08:00:00", "tz": "America/Chicago",
+        "tracker": "device_tracker.ipad"}}}
+    h = _device_hass(tracker)
+    out = [asyncio.run(router.async_route(h, store, {"dry_run": True, "time_zone_lookup": lookup},
+                                          {"message": "m", "target": "g", **call})) for _ in range(2)]
+    return out[-1], asked
+
+
+def test_public_lookup_gives_the_zone_away_from_sites(monkeypatch):
+    monkeypatch.setattr(router, "_TZ_CACHE", {})
+    out, asked = _lookup_route(monkeypatch, "America/New_York")
+    assert out == ["ipad: deliver (America/New_York)"]
+    assert asked == [(39.8, -86.2)]  # rounded, and asked once for two alerts
+
+
+def test_public_lookup_is_only_used_when_needed(monkeypatch):
+    monkeypatch.setattr(router, "_TZ_CACHE", {})
+    assert _lookup_route(monkeypatch, "America/New_York", lookup=False) == (["ipad: silent"], [])
+    assert _lookup_route(monkeypatch, "America/New_York", priority="critical") == (["ipad: deliver"], [])
+    assert _lookup_route(monkeypatch, "America/New_York", tracker=("Cabin Place", {"latitude": 10, "longitude": 0}))[1] == []
+    assert _lookup_route(monkeypatch, "America/New_York", tracker=("not_home", {})) == (["ipad: silent"], [])
+
+
+def test_failed_public_lookup_falls_back_and_is_retried(monkeypatch):
+    monkeypatch.setattr(router, "_TZ_CACHE", {})
+    for bad in (None, "Not/AZone"):
+        out, asked = _lookup_route(monkeypatch, bad)
+        assert out == ["ipad: silent"] and len(asked) == 2

@@ -17,7 +17,7 @@ from homeassistant.helpers.storage import Store
 from .const import (CHANNELS, CONF_ACTIVITY_CHARS, CONF_ACTIVITY_LIMIT, CONF_ACTIVITY_SHOWN,
                     CONF_DRY_RUN, CONF_IF_NOBODY, CONF_NIGHT_END, CONF_NIGHT_START,
                     CONF_PHONE_END, CONF_PHONE_START, CONF_PRESENCE_MINUTES, CONF_QB_CRITICAL,
-                    CONF_QB_NORMAL, CONF_QB_TIME_SENSITIVE, CONF_QUIET_ENABLED, CONF_VOICE_END,
+                    CONF_QB_NORMAL, CONF_QB_TIME_SENSITIVE, CONF_QUIET_ENABLED, CONF_TZ_LOOKUP, CONF_VOICE_END,
                     CONF_VOICE_START, DEFAULT_PLATFORM, DEFAULTS, DOMAIN, IF_NOBODY,
                     PLATFORMS as PHONE_PLATFORMS, PRIORITIES, QUIET_BEHAVIORS, STORAGE_KEY, STORAGE_VERSION)
 from homeassistant.util import dt as dt_util
@@ -27,7 +27,7 @@ from .router import async_route, record_activity
 SIGNAL = "notify_router_updated"
 PLATFORMS = ["sensor"]
 PANEL_URL = "notify-router"
-VERSION = "0.11.0"
+VERSION = "0.12.0"
 
 
 def _time(v):
@@ -38,7 +38,7 @@ def _time(v):
 _quiet = vol.In(QUIET_BEHAVIORS)
 _mins = vol.All(vol.Coerce(int), vol.Range(min=1, max=1440))
 OPTION_VALIDATORS = {
-    CONF_QUIET_ENABLED: bool, CONF_DRY_RUN: bool,
+    CONF_QUIET_ENABLED: bool, CONF_DRY_RUN: bool, CONF_TZ_LOOKUP: bool,
     CONF_VOICE_START: _time, CONF_VOICE_END: _time,
     CONF_QB_CRITICAL: _quiet, CONF_QB_TIME_SENSITIVE: _quiet, CONF_QB_NORMAL: _quiet,
     CONF_PHONE_START: _time, CONF_PHONE_END: _time,

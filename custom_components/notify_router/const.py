@@ -24,6 +24,7 @@ CONF_NIGHT_END = "night_end"
 CONF_ACTIVITY_LIMIT = "activity_limit"
 CONF_ACTIVITY_SHOWN = "activity_shown"
 CONF_ACTIVITY_CHARS = "activity_message_chars"
+CONF_TZ_LOOKUP = "time_zone_lookup"
 
 DEFAULTS = {
     CONF_QUIET_ENABLED: True,
@@ -47,6 +48,9 @@ DEFAULTS = {
     CONF_ACTIVITY_LIMIT: 100,
     CONF_ACTIVITY_SHOWN: 50,
     CONF_ACTIVITY_CHARS: 200,
+    # Ask Open-Meteo for the time zone of a device away from every site. Off by
+    # default: it sends the device's approximate location to an outside service.
+    CONF_TZ_LOOKUP: False,
 }
 
 PRIORITIES = ["critical", "time_sensitive", "normal"]
@@ -71,3 +75,9 @@ MAX_ATTRIBUTE_BYTES = 15000
 
 # Attributes in which the companion apps report the device's IANA time zone (iOS, Android).
 TIME_ZONE_ATTRIBUTES = ("Time Zone", "time_zone_id")
+
+# Public time zone lookup. Coordinates are rounded to this many decimals (about
+# 11 km) before they leave Home Assistant, and each rounded spot is asked for once.
+TZ_LOOKUP_URL = "https://api.open-meteo.com/v1/forecast"
+TZ_LOOKUP_DECIMALS = 1
+TZ_LOOKUP_TIMEOUT = 5

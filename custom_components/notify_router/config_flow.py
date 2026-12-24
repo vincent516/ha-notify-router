@@ -9,7 +9,7 @@ from homeassistant.helpers import selector
 from .const import (CONF_ACTIVITY_CHARS, CONF_ACTIVITY_LIMIT, CONF_ACTIVITY_SHOWN, CONF_DRY_RUN,
                     CONF_IF_NOBODY, CONF_NIGHT_END, CONF_NIGHT_START, CONF_PHONE_END,
                     CONF_PHONE_START, CONF_PRESENCE_MINUTES, CONF_QB_CRITICAL, CONF_QB_NORMAL,
-                    CONF_QB_TIME_SENSITIVE, CONF_QUIET_ENABLED, CONF_VOICE_END, CONF_VOICE_START,
+                    CONF_QB_TIME_SENSITIVE, CONF_QUIET_ENABLED, CONF_TZ_LOOKUP, CONF_VOICE_END, CONF_VOICE_START,
                     DEFAULTS, DOMAIN, IF_NOBODY, QUIET_BEHAVIORS)
 
 
@@ -41,6 +41,7 @@ def _schema(d: dict) -> vol.Schema:
         vol.Required(CONF_ACTIVITY_LIMIT, default=d[CONF_ACTIVITY_LIMIT]): _num(1, 1000),
         vol.Required(CONF_ACTIVITY_SHOWN, default=d[CONF_ACTIVITY_SHOWN]): _num(1, 200),
         vol.Required(CONF_ACTIVITY_CHARS, default=d[CONF_ACTIVITY_CHARS]): _num(20, 1000),
+        vol.Required(CONF_TZ_LOOKUP, default=d[CONF_TZ_LOOKUP]): bool,
         vol.Required(CONF_DRY_RUN, default=d[CONF_DRY_RUN]): bool,
     })
 

@@ -13,8 +13,9 @@ from homeassistant.util import dt as dt_util
 from .const import (ANDROID_CRITICAL_CHANNEL, ANDROID_QUIET_CHANNEL, CONF_ACTIVITY_CHARS,
                     CONF_ACTIVITY_LIMIT, CONF_DRY_RUN, CONF_IF_NOBODY, CONF_NIGHT_END,
                     CONF_NIGHT_START, CONF_PRESENCE_MINUTES, CONF_QB_NORMAL, CONF_QUIET_ENABLED, CONF_VOICE_END,
-                    CONF_VOICE_START, DEFAULT_PLATFORM, DEFAULTS, MAX_ATTRIBUTE_BYTES, QB_OPTION,
-                    TIME_ZONE_ATTRIBUTES)
+                    CONF_VOICE_START, CONF_TZ_LOOKUP, DEFAULT_PLATFORM, DEFAULTS, MAX_ATTRIBUTE_BYTES, QB_OPTION,
+                    TIME_ZONE_ATTRIBUTES, TZ_LOOKUP_DECIMALS)
+from .tz_lookup import async_fetch_tz
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -169,6 +170,27 @@ def reported_tz(hass: HomeAssistant, tracker: str) -> str | None:
             if tz := valid_tz(st.attributes.get(attr)):
                 return tz
     return None
+
+
+# Rounded (latitude, longitude) to time zone, for spots already looked up.
+_TZ_CACHE: dict[tuple[float, float], str] = {}
+
+
+async def async_public_tz(hass: HomeAssistant, phone: dict) -> str | None:
+    """The time zone at the device's approximate location, from a public service."""
+    tracker = usable_tracker(hass, phone)
+    st = hass.states.get(tracker) if tracker else None
+    try:
+        spot = (round(float(st.attributes["latitude"]), TZ_LOOKUP_DECIMALS),
+                round(float(st.attributes["longitude"]), TZ_LOOKUP_DECIMALS))
+    except (AttributeError, KeyError, TypeError, ValueError):
+        return None
+    if spot not in _TZ_CACHE:
+        tz = valid_tz(await async_fetch_tz(hass, *spot))
+        if not tz:
+            return None
+        _TZ_CACHE[spot] = tz
+    return _TZ_CACHE[spot]
 
 
 def location_tz(hass: HomeAssistant, store: dict, phone: dict) -> str | None:
@@ -360,6 +382,9 @@ async def async_route(hass: HomeAssistant, store: dict, opts: dict, call: dict) 
                 continue
             # Quiet hours follow the device; its configured zone is the fallback.
             device_tz = location_tz(hass, store, ph)
+            # Only when the time matters: an alert that quiet hours cannot change never waits.
+            if not device_tz and opts[CONF_TZ_LOOKUP] and opts[CONF_QUIET_ENABLED] and qb != "deliver":
+                device_tz = await async_public_tz(hass, ph)
             now = local_now(device_tz or ph.get("tz")).time()
             where = f" ({device_tz})" if device_tz else ""
             quiet = opts[CONF_QUIET_ENABLED] and in_window(now, _t(ph["start"]), _t(ph["end"]))

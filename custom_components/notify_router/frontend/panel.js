@@ -120,6 +120,8 @@ class NotifyRouterPanel extends HTMLElement {
       <div class="card"><h2>Global options</h2><p class="sub">Apply to every notification unless a call, mobile device or site overrides them.</p>
         <div class="row"><label class="chk"><input type="checkbox" id="o-q" ${o.quiet_enabled ? "checked" : ""}> Quiet hours enabled</label>
         <label class="chk"><input type="checkbox" id="o-d" ${o.dry_run ? "checked" : ""}> Dry run (log decisions, send nothing)</label></div>
+        <label class="chk"><input type="checkbox" id="o-tz" ${o.time_zone_lookup ? "checked" : ""}> Look up a device's time zone online when it is away from every site</label>
+        <p class="sub">Used for quiet hours when the device's own app does not report a time zone. Sends the device's location, rounded to about 11 km (7 miles), to Open-Meteo.com.</p>
         <h2 style="font-size:15px;margin-top:12px">In quiet hours</h2>
         <div class="row">${[["critical", "Critical"], ["time_sensitive", "Time sensitive"], ["normal", "Normal"]].map(([p, l]) => `<div><label>${l}</label><select id="o-qb-${p}">${(K.quiet_behaviors || ["deliver", "silent", "drop"]).map((b) => `<option ${b === o["quiet_" + p] ? "selected" : ""}>${b}</option>`).join("")}</select></div>`).join("")}</div>
         <p class="sub">deliver = as normal, silent = arrives without sound (iOS passive, Android low-importance channel), drop = not sent. A call can override this with quiet_behavior.</p>
@@ -201,7 +203,7 @@ class NotifyRouterPanel extends HTMLElement {
     if (act === "clear-activity") return this._svc("clear_activity", {});
     if (act === "save-options") {
       const r = this.shadowRoot, v = (id) => r.getElementById(id).value, t = (id) => v(id) + ":00", n = (id) => Number(v(id));
-      return h.callWS({ type: "notify_router/set_options", quiet_enabled: r.getElementById("o-q").checked, dry_run: r.getElementById("o-d").checked,
+      return h.callWS({ type: "notify_router/set_options", quiet_enabled: r.getElementById("o-q").checked, dry_run: r.getElementById("o-d").checked, time_zone_lookup: r.getElementById("o-tz").checked,
         voice_quiet_start: t("o-s"), voice_quiet_end: t("o-e"),
         quiet_critical: v("o-qb-critical"), quiet_time_sensitive: v("o-qb-time_sensitive"), quiet_normal: v("o-qb-normal"),
         phone_quiet_start: t("o-ps"), phone_quiet_end: t("o-pe"), presence_minutes: n("o-pm"), if_nobody_there: v("o-in"),
