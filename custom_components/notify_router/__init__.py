@@ -27,7 +27,7 @@ from .router import async_route, record_activity
 SIGNAL = "notify_router_updated"
 PLATFORMS = ["sensor"]
 PANEL_URL = "notify-router"
-VERSION = "0.12.0"
+VERSION = "0.12.1"
 
 
 def _time(v):
@@ -72,6 +72,11 @@ def _ids(s: str) -> list[str]:
     return sorted({g.strip().lower().replace(" ", "_") for g in s.split(",") if g.strip()})
 
 
+async def _options_updated(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Must be a coroutine: Home Assistant only saves the entry after calling it."""
+    async_dispatcher_send(hass, SIGNAL)
+
+
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     store = Store(hass, STORAGE_VERSION, STORAGE_KEY)
     data = await store.async_load() or {k: dict(v) for k, v in EMPTY.items()}
@@ -87,7 +92,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         hass, webcomponent_name="notify-router-panel", frontend_url_path=PANEL_URL,
         module_url=f"/notify_router_static/panel.js?v={VERSION}", sidebar_title="Notification Router",
         sidebar_icon="mdi:bell-cog", require_admin=True, config={})
-    entry.async_on_unload(entry.add_update_listener(lambda h, e: async_dispatcher_send(h, SIGNAL)))
+    entry.async_on_unload(entry.add_update_listener(_options_updated))
 
     def require_groups(ids):
         """Groups are created on the settings page (or save_group); never implicitly."""

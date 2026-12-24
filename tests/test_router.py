@@ -515,3 +515,9 @@ def test_failed_public_lookup_falls_back_and_is_retried(monkeypatch):
     for bad in (None, "Not/AZone"):
         out, asked = _lookup_route(monkeypatch, bad)
         assert out == ["ipad: silent"] and len(asked) == 2
+
+
+def test_options_update_listener_is_a_coroutine():
+    # A plain function makes Home Assistant raise before it saves the options.
+    src = (root / "__init__.py").read_text()
+    assert "add_update_listener(_options_updated)" in src and "async def _options_updated(" in src
