@@ -5,8 +5,8 @@ const CSS = `
 :host{display:block;background:var(--primary-background-color);color:var(--primary-text-color);min-height:100vh;font-family:var(--paper-font-body1_-_font-family,Roboto,sans-serif)}
 .bar{background:var(--app-header-background-color,var(--primary-color,#03a9f4));color:var(--app-header-text-color,#fff);padding:14px 20px;display:flex;align-items:center;gap:12px;font-size:20px}
 .bar button.menu{background:none;border:0;color:inherit;font-size:22px;cursor:pointer;padding:0 6px}
-.wrap{max-width:1100px;margin:0 auto;padding:16px;display:grid;gap:16px}
-.card{background:var(--card-background-color);border-radius:12px;box-shadow:var(--ha-card-box-shadow,0 1px 3px rgba(0,0,0,.2));padding:16px}
+.wrap{max-width:1100px;margin:0 auto;padding:16px;display:grid;gap:16px;grid-template-columns:minmax(0,1fr)}
+.card{background:var(--card-background-color);border-radius:12px;box-shadow:var(--ha-card-box-shadow,0 1px 3px rgba(0,0,0,.2));padding:16px;min-width:0;overflow-x:auto}
 h2{margin:0 0 4px;font-size:18px;font-weight:500}.sub{color:var(--secondary-text-color);font-size:13px;margin:0 0 12px}
 table{width:100%;border-collapse:collapse}th{text-align:left;color:var(--secondary-text-color);font-weight:500;font-size:12px;padding:6px 8px}
 td{padding:8px;border-top:1px solid var(--divider-color);font-size:14px;vertical-align:middle}
@@ -62,6 +62,7 @@ class NotifyRouterPanel extends HTMLElement {
   }
   _update() {
     const c = this._cfg(), sig = JSON.stringify([c, this._test]);
+    if (c) this._loadTz(c);
     if (sig === this._sig) return;
     this._sig = sig;
     const main = this.shadowRoot.getElementById("main");
@@ -71,7 +72,7 @@ class NotifyRouterPanel extends HTMLElement {
     const fname = (e) => this._hass.states[e]?.attributes.friendly_name || e;
     const trks = (p) => p.trackers || (p.tracker ? [p.tracker] : []);
     const phoneRows = Object.entries(c.phones).map(([k, p]) => `<tr><td>${esc(p.name)}<div class="sub" style="margin:0">${esc(k)} &middot; ${esc(p.platform || "ios")}</div></td><td>${chips(p.groups)}</td>
-      <td>${p.start === p.end ? "off" : esc(p.start.slice(0, 5)) + " - " + esc(p.end.slice(0, 5))}</td><td>${trks(p).length ? `Follows device<div class="sub" style="margin:0">otherwise ${esc(p.tz || "HA zone")}</div>` : esc(p.tz || "HA zone")}</td><td>${trks(p).length ? `${trks(p).map((e) => `${esc(fname(e))}<div class="sub" style="margin:0">${esc(e)}</div>`).join("")}<div class="sub" style="margin:0">device location</div>` : p.person ? `${esc(fname(p.person))}<div class="sub" style="margin:0">person's location</div>` : ""}</td>
+      <td>${p.start === p.end ? "off" : esc(p.start.slice(0, 5)) + " - " + esc(p.end.slice(0, 5))}</td><td data-tz="${esc(k)}">${this._tzCell(k, p)}</td><td>${trks(p).length ? `${trks(p).map((e) => `${esc(fname(e))}<div class="sub" style="margin:0">${esc(e)}</div>`).join("")}<div class="sub" style="margin:0">device location</div>` : p.person ? `${esc(fname(p.person))}<div class="sub" style="margin:0">person's location</div>` : ""}</td>
       <td><button class="t" data-act="edit-phone" data-key="${esc(k)}">Edit</button><button class="t d" data-act="del-phone" data-key="${esc(k)}">Remove</button></td></tr>`).join("");
     const spRows = Object.entries(c.speakers).map(([k, s]) => `<tr><td>${esc(this._hass.states[k]?.attributes.friendly_name || k)}<div class="sub" style="margin:0">${esc(k)}</div></td><td>${chips(s.groups)}</td><td>${esc(s.site ? (c.sites[s.site]?.name || s.site) : "none")}</td>
       <td><button class="t" data-act="edit-speaker" data-key="${esc(k)}">Edit</button><button class="t d" data-act="del-speaker" data-key="${esc(k)}">Remove</button></td></tr>`).join("");
@@ -153,6 +154,25 @@ class NotifyRouterPanel extends HTMLElement {
         <button class="b" data-act="send-test">Send</button></div>${this._test ? `<pre>${esc(this._test)}</pre>` : ""}</div>`;
   }
 
+  // Time zone cell: what the device's location gives right now, and the default behind it.
+  _tzCell(key, p) {
+    const z = (this._tz || {})[key], small = (t) => `<div class="sub" style="margin:0">${t}</div>`;
+    const def = small(`Default: ${esc(z?.default || p.tz || "Home Assistant's")}`);
+    if (!z) return `Checking...${def}`;
+    const how = { site: "it is at a site", app: "reported by its app", lookup: "looked up online" }[z.source];
+    return z.detected ? `<b>${esc(z.detected)}</b>${small(`Detected: ${how}`)}${def}` : `<b>${esc(z.default)}</b>${small("Not detected, using the default")}${def}`;
+  }
+  // Refreshed when the settings change or a device moves, and at least every minute while the page is open.
+  _loadTz(c) {
+    const st = (e) => { const s = this._hass.states[e]; return s ? [s.state, s.last_updated] : 0; };
+    const sig = JSON.stringify([Object.values(c.phones).map((p) => [p, (p.trackers || [p.tracker]).map(st)]), c.sites, c.options.time_zone_lookup, Math.floor(Date.now() / 60000)]);
+    if (sig === this._tzSig || this._tzBusy) return;
+    this._tzSig = sig; this._tzBusy = true;
+    this._hass.callWS({ type: "notify_router/time_zones" }).then((r) => {
+      this._tz = r;
+      this.shadowRoot.querySelectorAll("[data-tz]").forEach((td) => { const p = this._c.phones[td.dataset.tz]; if (p) td.innerHTML = this._tzCell(td.dataset.tz, p); });
+    }).catch(() => {}).finally(() => { this._tzBusy = false; });
+  }
   _chip(id, label) { return `<span class="chip" data-id="${esc(id)}">${esc(label)}<button type="button" class="x" data-rm aria-label="Remove">&times;</button></span>`; }
   // Type-ahead picker: a text field with a native suggestion list that filters as you type.
   // opts: [{id, label}]. multi=true shows chosen items as removable chips.
@@ -237,7 +257,7 @@ class NotifyRouterPanel extends HTMLElement {
         ${this._groupBoxes(p.groups)}
         <div class="row"><div><label>Quiet from</label><input type="time" name="start" value="${esc(p.start.slice(0, 5))}"></div><div><label>Quiet until</label><input type="time" name="end" value="${esc(p.end.slice(0, 5))}"></div></div>
         <p class="sub">Same start and end turns quiet hours off.</p>
-        <label>Time zone (used when the device's location does not give one)</label>${this._tzSelect("tz", p.tz, "Home Assistant's time zone")}
+        <label>Default time zone (used when the device's location does not give one)</label>${this._tzSelect("tz", p.tz, "Home Assistant's time zone")}
         <label>Platform</label><select name="platform">${((c.constants || {}).platforms || ["ios", "android", "other"]).map((x) => `<option ${x === (p.platform || "ios") ? "selected" : ""}>${x}</option>`).join("")}</select>
         <p class="sub">ios: interruption levels and critical sound. android: high priority and notification channels. other: plain notification.</p>
         <label>Device trackers (this device's own location)</label>

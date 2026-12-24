@@ -193,26 +193,43 @@ async def async_public_tz(hass: HomeAssistant, phone: dict) -> str | None:
     return _TZ_CACHE[spot]
 
 
-def location_tz(hass: HomeAssistant, store: dict, phone: dict) -> str | None:
-    """The time zone where the device is, or None if that is not known.
+def location_tz(hass: HomeAssistant, store: dict, phone: dict) -> tuple[str | None, str | None]:
+    """The time zone where the device is and how it is known, or (None, None).
 
     The site the device is at wins, then what the device itself reports.
     """
     tracker = usable_tracker(hass, phone)
     if not tracker:
-        return None
+        return None, None
     for site in store.get("sites", {}).values():
         if valid_tz(site.get("tz")) and (tracker_in_zone(hass, tracker, site["zone"])
                                          or within_radius(hass, tracker, site)):
-            return site["tz"]
+            return site["tz"], "site"
     # Any of the trackers may belong to the companion app, which reports the zone.
     for ent in phone_trackers(phone):
         try:
             if tz := reported_tz(hass, ent):
-                return tz
+                return tz, "app"
         except Exception:  # noqa: BLE001 - a time zone lookup must never block an alert
             _LOGGER.exception("Could not read the time zone of %s", ent)
-    return None
+    return None, None
+
+
+async def async_time_zones(hass: HomeAssistant, store: dict, opts: dict) -> dict[str, dict]:
+    """Per mobile device, for the settings page: the detected time zone and the default.
+
+    source is site, app or lookup. detected is None while the location gives no
+    time zone; the default is then in use.
+    """
+    out = {}
+    for key, ph in store["phones"].items():
+        tz, source = location_tz(hass, store, ph)
+        if not tz and {**DEFAULTS, **opts}[CONF_TZ_LOOKUP]:
+            tz = await async_public_tz(hass, ph)
+            source = "lookup" if tz else None
+        out[key] = {"detected": tz, "source": source,
+                    "default": valid_tz(ph.get("tz")) or str(dt_util.DEFAULT_TIME_ZONE)}
+    return out
 
 
 def voice_suspended(site: dict | None, now: datetime | None = None) -> bool:
@@ -381,7 +398,7 @@ async def async_route(hass: HomeAssistant, store: dict, opts: dict, call: dict) 
                 log.append(f"{key}: away")
                 continue
             # Quiet hours follow the device; its configured zone is the fallback.
-            device_tz = location_tz(hass, store, ph)
+            device_tz, _ = location_tz(hass, store, ph)
             # Only when the time matters: an alert that quiet hours cannot change never waits.
             if not device_tz and opts[CONF_TZ_LOOKUP] and opts[CONF_QUIET_ENABLED] and qb != "deliver":
                 device_tz = await async_public_tz(hass, ph)

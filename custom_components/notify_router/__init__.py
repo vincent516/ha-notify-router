@@ -22,12 +22,12 @@ from .const import (CHANNELS, CONF_ACTIVITY_CHARS, CONF_ACTIVITY_LIMIT, CONF_ACT
                     PLATFORMS as PHONE_PLATFORMS, PRIORITIES, QUIET_BEHAVIORS, STORAGE_KEY, STORAGE_VERSION)
 from homeassistant.util import dt as dt_util
 
-from .router import async_route, record_activity
+from .router import async_route, async_time_zones, record_activity
 
 SIGNAL = "notify_router_updated"
 PLATFORMS = ["sensor"]
 PANEL_URL = "notify-router"
-VERSION = "0.12.1"
+VERSION = "0.13.0"
 
 
 def _time(v):
@@ -65,6 +65,20 @@ def ws_set_options(hass, connection, msg):
     hass.config_entries.async_update_entry(entries[0], options=opts)
     connection.send_result(msg["id"])
 
+
+@websocket_api.websocket_command({vol.Required("type"): "notify_router/time_zones"})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_time_zones(hass, connection, msg):
+    """The time zone detected for each mobile device right now, and its default."""
+    entries = hass.config_entries.async_entries(DOMAIN)
+    data = hass.data.get(DOMAIN, {}).get(entries[0].entry_id) if entries else None
+    if data is None:
+        connection.send_error(msg["id"], "not_loaded", "Notification Router is not set up")
+        return
+    connection.send_result(msg["id"], await async_time_zones(hass, data, dict(entries[0].options)))
+
+
 EMPTY = {"groups": {}, "phones": {}, "speakers": {}, "sites": {}}
 
 
@@ -84,6 +98,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     hass.data.setdefault(DOMAIN, {})[entry.entry_id] = data
     if not hass.data[DOMAIN].get("_panel"):
         websocket_api.async_register_command(hass, ws_set_options)
+        websocket_api.async_register_command(hass, ws_time_zones)
         await hass.http.async_register_static_paths([StaticPathConfig(
             "/notify_router_static/panel.js",
             str(Path(__file__).parent / "frontend" / "panel.js"), False)])

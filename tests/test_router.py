@@ -521,3 +521,18 @@ def test_options_update_listener_is_a_coroutine():
     # A plain function makes Home Assistant raise before it saves the options.
     src = (root / "__init__.py").read_text()
     assert "add_update_listener(_options_updated)" in src and "async def _options_updated(" in src
+
+
+def test_time_zones_for_the_settings_page(monkeypatch):
+    monkeypatch.setattr(router, "_TZ_CACHE", {})
+    async def fetch(hass, lat, lon): return "Asia/Tokyo"
+    monkeypatch.setattr(router, "async_fetch_tz", fetch)
+    store = {"sites": STORE["sites"], "phones": {"p": {"tz": "America/Chicago", "tracker": "device_tracker.ipad"},
+                                                 "plain": {"tz": None}}}
+    zones = lambda tracker, **o: asyncio.run(router.async_time_zones(_device_hass(tracker), store, o))
+    z = zones(("Home", {}))
+    assert z["p"] == {"detected": "America/New_York", "source": "site", "default": "America/Chicago"}
+    assert z["plain"] == {"detected": None, "source": None, "default": "UTC"}
+    away = ("not_home", {"latitude": 35, "longitude": 139})
+    assert zones(away)["p"]["detected"] is None
+    assert zones(away, time_zone_lookup=True)["p"] == {"detected": "Asia/Tokyo", "source": "lookup", "default": "America/Chicago"}

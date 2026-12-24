@@ -32,7 +32,7 @@ save_group / remove_group / save_site / remove_site` (all have forms under Devel
 on a dashboard as buttons.
 
 ## Status
-v0.12: optional online time zone lookup. v0.11: several trackers per device, for example the mobile app and iCloud3. v0.10: quiet hours use the time zone where the device is. v0.9: site alerts follow each device's own location. v0.8: configurable quiet behavior, per-site voice hours, iOS/Android payloads, night escalation. Early release; please report issues.
+v0.13: the settings page shows each device's detected and default time zone. v0.12: optional online time zone lookup. v0.11: several trackers per device, for example the mobile app and iCloud3. v0.10: quiet hours use the time zone where the device is. v0.9: site alerts follow each device's own location. v0.8: configurable quiet behavior, per-site voice hours, iOS/Android payloads, night escalation. Early release; please report issues.
 
 ## Settings page
 The integration adds a **Notification Router** entry to the sidebar (admins only) with a recent-activity log, forms for mobile devices and
@@ -68,8 +68,11 @@ otherwise the one its companion app reports: the *Geocoded Location* sensor on i
 Turn on **Look up a device's time zone online** under Global options to find the zone from the device's coordinates
 instead, with no app sensor needed. It is off by default because it sends the device's location, rounded to one decimal
 (about 11 km), to [Open-Meteo](https://open-meteo.com) (free for non-commercial use, no key). It is asked only for a
-device away from every site, once per rounded spot, and only for alerts that quiet hours can change. If it fails, the
+device away from every site, once per rounded spot, for alerts that quiet hours can change and while the settings page is open. If it fails, the
 time zone set on the device is used. Near a time zone border the rounding can pick the neighboring zone.
+
+The Mobile devices table on the settings page shows the time zone detected for each device right now, how it is known,
+and its default.
 
 ## Notify radius
 
